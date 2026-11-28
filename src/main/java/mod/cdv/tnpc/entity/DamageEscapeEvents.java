@@ -1,25 +1,113 @@
 package mod.cdv.tnpc.entity;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 import mod.cdv.tnpc.data.NpcBehaviorConfig;
+import mod.cdv.tnpc.entity.ai.PlayerAlertMemory.Notice;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import org.jetbrains.annotations.Nullable;
 
 public final class DamageEscapeEvents {
+    private static final String PROJECTILE_ORIGIN = "tacznpcs:player_projectile_origin";
+    private record FatalHit(Notice notice, @Nullable LivingDeathEvent death) {}
+    private final Map<AutoGunOperator, FatalHit> fatalHits = new HashMap<>();
+
+    @SubscribeEvent
+    public void projectileSpawned(EntityJoinLevelEvent event) {
+        if (event.getLevel().isClientSide || event.loadedFromDisk()
+            || !(event.getEntity() instanceof Projectile projectile)
+            || !(projectile.getOwner() instanceof Player)) return;
+
+        var data = projectile.getPersistentData();
+        if (data.contains(PROJECTILE_ORIGIN)) return;
+        Vec3 position = projectile.position();
+        var origin = new CompoundTag();
+        origin.putDouble("x", position.x);
+        origin.putDouble("y", position.y);
+        origin.putDouble("z", position.z);
+        data.put(PROJECTILE_ORIGIN, origin);
+    }
+
     @SubscribeEvent
     public void damaged(LivingDamageEvent.Post event) {
         if (event.getNewDamage() <= 0 || !(event.getEntity().level() instanceof ServerLevel)) return;
         LivingEntity victim = event.getEntity();
+        if (victim instanceof AutoGunOperator npc && event.getSource().getEntity() instanceof Player player) {
+            long now = npc.level().getGameTime();
+            var notice = new Notice(damageOrigin(event.getSource(), player), now);
+            if (npc.isDeadOrDying()) {
+                fatalHits.put(npc, new FatalHit(notice, null));
+            } else {
+                PlayerCombatAlerts.damaged(npc, notice);
+            }
+            return;
+        }
         if (victim instanceof AutoGunOperator npc) npc.reactToUnknownDanger(npc.position());
         alarmAllies(victim);
     }
 
+    private static Vec3 damageOrigin(DamageSource source, Player player) {
+        if (source.getDirectEntity() instanceof Projectile projectile) {
+            var data = projectile.getPersistentData();
+            if (data.contains(PROJECTILE_ORIGIN, Tag.TAG_COMPOUND)) {
+                var origin = data.getCompound(PROJECTILE_ORIGIN);
+                return new Vec3(origin.getDouble("x"), origin.getDouble("y"), origin.getDouble("z"));
+            }
+            // A projectile already in an older save may have no launch position.
+            return projectile.position();
+        }
+        Vec3 sourcePosition = source.getSourcePosition();
+        return sourcePosition != null ? sourcePosition : player.position();
+    }
+
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void died(LivingDeathEvent event) {
+        if (event.getEntity() instanceof AutoGunOperator npc
+            && !npc.level().isClientSide && event.getSource().getEntity() instanceof Player) {
+            FatalHit hit = fatalHits.get(npc);
+            if (hit != null) fatalHits.put(npc, new FatalHit(hit.notice(), event));
+            return;
+        }
         alarmAllies(event.getEntity());
+    }
+
+    @SubscribeEvent
+    public void finishFatalHits(ServerTickEvent.Post event) {
+        if (fatalHits.isEmpty()) return;
+        var hits = new ArrayList<>(fatalHits.entrySet());
+        fatalHits.clear();
+        for (var entry : hits) {
+            AutoGunOperator npc = entry.getKey();
+            FatalHit hit = entry.getValue();
+            if (npc.isRemoved()) continue;
+            if (npc.isAlive()) {
+                // A totem or another mod can keep the NPC alive after damage reaches zero health.
+                PlayerCombatAlerts.damaged(npc, hit.notice());
+            } else if (hit.death() != null && !hit.death().isCanceled()
+                && !npc.getPlayerAlert().hasRecentDirectHit(hit.notice().observedAt())) {
+                PlayerCombatAlerts.transferOnHitKill(npc, hit.notice());
+            }
+        }
+    }
+
+    @SubscribeEvent
+    public void stopped(ServerStoppedEvent event) {
+        fatalHits.clear();
     }
 
     private void alarmAllies(LivingEntity victim) {

@@ -36,10 +36,13 @@ import java.util.Set;
 import java.util.function.Supplier;
 import mod.cdv.tnpc.data.NPCTemplate;
 import mod.cdv.tnpc.data.TemplateDataManager;
+import mod.cdv.tnpc.entity.ai.PlayerAlertMemory;
+import mod.cdv.tnpc.entity.ai.PlayerTargetVision;
 import mod.cdv.tnpc.entity.goal.AlertAlliesGoal;
 import mod.cdv.tnpc.entity.goal.RestAtPoiGoal;
 import mod.cdv.tnpc.entity.goal.AlertEnemiesGoal;
 import mod.cdv.tnpc.entity.goal.FireAtNearestTargetGoal;
+import mod.cdv.tnpc.entity.goal.InvestigatePlayerAlertGoal;
 import mod.cdv.tnpc.network.AnimationPacket;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
@@ -68,6 +71,7 @@ import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
 import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
 import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
 import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ArmorItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -85,6 +89,8 @@ implements IGunOperator {
     public FireAtNearestTargetGoal<AutoGunOperator> fireAtNearestTargetGoal;
     private final mod.cdv.tnpc.entity.ai.DamageEscapeMemory damageEscape = new mod.cdv.tnpc.entity.ai.DamageEscapeMemory();
     private final mod.cdv.tnpc.entity.ai.NpcAwareness awareness = new mod.cdv.tnpc.entity.ai.NpcAwareness();
+    private final PlayerAlertMemory playerAlert = new PlayerAlertMemory();
+    private java.util.UUID lostPlayerId;
     private String templateId = "default";
     private boolean templateInitialized;
     private NPCTemplate template;
@@ -182,6 +188,7 @@ implements IGunOperator {
         this.goalSelector.addGoal(1, new mod.cdv.tnpc.entity.goal.ConversationGoal(this));
         this.goalSelector.addGoal(3, new mod.cdv.tnpc.companion.CatchUpGoal(this));
         this.goalSelector.addGoal(7, new mod.cdv.tnpc.companion.CompanionGoal(this));
+        this.goalSelector.addGoal(8, new InvestigatePlayerAlertGoal(this));
         this.goalSelector.addGoal(8, new RestAtPoiGoal(this));
         this.goalSelector.addGoal(9, new WaterAvoidingRandomStrollGoal(this, 1.0) {
             @Override
@@ -215,7 +222,10 @@ implements IGunOperator {
             public boolean canUse() {
                 LivingEntity attacker = this.mob.getLastHurtByMob();
                 return attacker != null && attacker != AutoGunOperator.this
-                    && !AutoGunOperator.this.isAlliedTo(attacker) && mod.cdv.tnpc.companion.CompanionCombat.permits(AutoGunOperator.this,attacker) && super.canUse();
+                    && !AutoGunOperator.this.isAlliedTo(attacker)
+                    && mod.cdv.tnpc.companion.CompanionCombat.permits(AutoGunOperator.this, attacker)
+                    && super.canUse()
+                    && PlayerTargetVision.canAcquire(AutoGunOperator.this, attacker);
             }
             @Override public boolean canContinueToUse() {
                 LivingEntity target = this.mob.getTarget();
@@ -242,6 +252,7 @@ implements IGunOperator {
     }
 
     public mod.cdv.tnpc.entity.ai.DamageEscapeMemory getDamageEscapeMemory() { return this.damageEscape; }
+    public PlayerAlertMemory getPlayerAlert() { return this.playerAlert; }
 
     public void reactToUnknownDanger(net.minecraft.world.phys.Vec3 incident) {
         var settings = mod.cdv.tnpc.data.NpcBehaviorConfig.damageEscapeFor(this.templateId);
@@ -253,8 +264,11 @@ implements IGunOperator {
     public void beginResting() { this.awareness.beginRest(); }
     public void endResting() { this.awareness.endRest(); }
     public void becomeAlert() {
-        this.awareness.alert(this.level().getGameTime(),
-            mod.cdv.tnpc.data.NpcBehaviorConfig.perceptionFor(this.templateId).alertDurationTicks());
+        this.becomeAlertFor(this.playerAlertDuration());
+    }
+
+    public void becomeAlertFor(int duration) {
+        this.awareness.alert(this.level().getGameTime(), duration);
     }
 
     @Override
@@ -266,8 +280,20 @@ implements IGunOperator {
         if (!this.level().isClientSide && this.fireAtNearestTargetGoal != null && this.awareness != null && this.getTarget() != before)
             this.fireAtNearestTargetGoal.targetChanged(this.getTarget());
         // Use the actual target: NeoForge can replace/cancel the requested target.
-        if (!this.level().isClientSide && this.awareness != null && this.getTarget() != null && this.getTarget() != before)
+        if (!this.level().isClientSide && this.awareness != null && this.getTarget() != null && this.getTarget() != before) {
             this.becomeAlert();
+            if (this.getTarget() instanceof Player player) {
+                long now = this.level().getGameTime();
+                boolean reacquired = player.getUUID().equals(this.lostPlayerId)
+                    && this.playerAlert.focus(now) != null;
+                this.lostPlayerId = null;
+                this.rememberPlayerSighting(player, now);
+                if (reacquired) {
+                    PlayerCombatAlerts.reportSighting(this,
+                        new PlayerAlertMemory.Notice(player.getEyePosition(), now, player.position()));
+                }
+            }
+        }
         if (this.getTarget() != null && this.damageEscape != null) this.damageEscape.clear();
     }
 
@@ -373,12 +399,42 @@ implements IGunOperator {
         if (this.fireAtNearestTargetGoal != null) this.fireAtNearestTargetGoal.observeTarget();
     }
 
+    private int playerAlertDuration() {
+        return mod.cdv.tnpc.data.NpcBehaviorConfig.perceptionFor(this.templateId).alertDurationTicks();
+    }
+
+    private void rememberPlayerSighting(Player player, long now) {
+        this.playerAlert.sawPlayer(player.position(), player.getEyePosition(), now, playerAlertDuration());
+    }
+
+    private void updatePlayerSighting(long now) {
+        if (!(this.getTarget() instanceof Player player)) return;
+        if (player.level() == this.level() && player.isAlive() && !player.isSpectator() && this.hasLineOfSight(player)) {
+            this.rememberPlayerSighting(player, now);
+            return;
+        }
+
+        // Run before goal selection so movement never uses the live position of a hidden player.
+        this.setTarget(null);
+        if (this.getTarget() == null) {
+            this.getNavigation().stop();
+            this.playerAlert.lostPlayer(now, playerAlertDuration());
+            this.lostPlayerId = player.getUUID();
+            this.becomeAlert();
+        }
+    }
+
     public void tick() {
         if (!this.level().isClientSide) { refreshRelationshipTarget(); mod.cdv.tnpc.companion.Companions.tick(this); }
         if (this.level() instanceof ServerLevel serverLevel) mod.cdv.tnpc.quest.NpcQuests.tick(this, serverLevel);
         if (this.level() instanceof ServerLevel serverLevel) this.offlineActions.tick(this, serverLevel);
         if (this.isRemoved()) return;
-        if (!this.level().isClientSide && (this.getTarget() != null || this.isOnFire())) this.becomeAlert();
+        if (!this.level().isClientSide && this.isAlive()) {
+            long now = this.level().getGameTime();
+            this.updatePlayerSighting(now);
+            PlayerCombatAlerts.tick(this, now);
+            if (this.getTarget() != null || this.isOnFire()) this.becomeAlert();
+        }
         super.tick();
         this.onTickServerSide();
         if (this.hasMelee() && (this.getTarget()==null || mod.cdv.tnpc.companion.CompanionCombat.permits(this,this.getTarget()))) {

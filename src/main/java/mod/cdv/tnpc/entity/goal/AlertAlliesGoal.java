@@ -7,6 +7,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.target.TargetGoal;
 import net.minecraft.world.entity.ai.targeting.TargetingConditions;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
 
 /** Adopt a recent, valid attacker reported by a nearby ally. */
@@ -38,6 +39,8 @@ public class AlertAlliesGoal extends TargetGoal {
         for (LivingEntity ally : this.op.level().getNearbyEntities(LivingEntity.class, this.allyConditions, this.op, area)) {
             if (ally == this.op || !this.op.isAlliedTo(ally)) continue;
             LivingEntity attacker = ally.getLastHurtByMob();
+            // Player damage uses the delayed positional notice instead.
+            if (attacker instanceof Player) continue;
             if (ally instanceof AutoGunOperator victim && attacker != null && victim.isAlliedTo(attacker)) continue;
             int damageAge = ally.tickCount - ally.getLastHurtByMobTimestamp();
             if (damageAge < 0 || damageAge > DAMAGE_MEMORY_TICKS || attacker == this.op
