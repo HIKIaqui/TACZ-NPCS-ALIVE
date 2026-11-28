@@ -20,10 +20,19 @@ public final class DialogueReplies {
     }
     public static final String DEFAULT_JSON = """
         {
-          "defaults": {"activity": [], "news": [], "help": [], "follow": []},
+          "defaults": {
+            "activity": [],
+            "news": [],
+            "help": [],
+            "follow": []
+          },
           "loadouts": {
-            "villagers": {"activity": ["I'm gathering supplies. We need to keep the village going."]},
-            "illagers": {"activity": ["Keeping watch. That's all you need to know."]}
+            "villagers": {
+                "activity": ["I'm gathering supplies. We need to keep the village going."]
+            },
+            "illagers": {
+                "activity": ["Keeping watch. That's all you need to know."]
+            }
           }
         }
         """;

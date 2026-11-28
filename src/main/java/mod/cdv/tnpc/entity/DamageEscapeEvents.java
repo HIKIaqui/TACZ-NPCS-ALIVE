@@ -5,9 +5,11 @@ import java.util.HashMap;
 import java.util.Map;
 import mod.cdv.tnpc.data.NpcBehaviorConfig;
 import mod.cdv.tnpc.entity.ai.PlayerAlertMemory.Notice;
+import mod.cdv.tnpc.reputation.FactionExposure;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -47,13 +49,16 @@ public final class DamageEscapeEvents {
     public void damaged(LivingDamageEvent.Post event) {
         if (event.getNewDamage() <= 0 || !(event.getEntity().level() instanceof ServerLevel)) return;
         LivingEntity victim = event.getEntity();
+        if (victim instanceof Player player && event.getSource().getEntity() instanceof AutoGunOperator npc
+            && npc.isReturningMinorHit(player)) return;
         if (victim instanceof AutoGunOperator npc && event.getSource().getEntity() instanceof Player player) {
+            if (npc.isHandlingMinorHit()) return;
             long now = npc.level().getGameTime();
-            var notice = new Notice(damageOrigin(event.getSource(), player), now);
+            var notice = new Notice(damageOrigin(event.getSource(), player), now, null, npc.getFactionId());
             if (npc.isDeadOrDying()) {
                 fatalHits.put(npc, new FatalHit(notice, null));
             } else {
-                PlayerCombatAlerts.damaged(npc, notice);
+                reactToPlayerDamage(npc, player, notice);
             }
             return;
         }
@@ -61,7 +66,16 @@ public final class DamageEscapeEvents {
         alarmAllies(victim);
     }
 
-    private static Vec3 damageOrigin(DamageSource source, Player player) {
+    public static void reactToPlayerDamage(AutoGunOperator npc, Player player, Notice notice) {
+        PlayerCombatAlerts.damaged(npc, notice);
+        if (player instanceof ServerPlayer serverPlayer && FactionExposure.canIdentifyAt(npc, serverPlayer, notice.origin())) {
+            FactionExposure.identify(serverPlayer, npc.getFactionId(), notice.observedAt());
+            var clue = npc.getPlayerAlert().unidentifiedAggression(npc.level().getGameTime());
+            if (clue != null && clue.observedAt() == notice.observedAt()) npc.getPlayerAlert().identified(clue);
+        }
+    }
+
+    public static Vec3 damageOrigin(DamageSource source, Player player) {
         if (source.getDirectEntity() instanceof Projectile projectile) {
             var data = projectile.getPersistentData();
             if (data.contains(PROJECTILE_ORIGIN, Tag.TAG_COMPOUND)) {
@@ -77,6 +91,8 @@ public final class DamageEscapeEvents {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void died(LivingDeathEvent event) {
+        if (event.getEntity() instanceof Player player && event.getSource().getEntity() instanceof AutoGunOperator npc
+            && npc.isReturningMinorHit(player)) return;
         if (event.getEntity() instanceof AutoGunOperator npc
             && !npc.level().isClientSide && event.getSource().getEntity() instanceof Player) {
             FatalHit hit = fatalHits.get(npc);

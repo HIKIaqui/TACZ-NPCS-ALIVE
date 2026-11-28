@@ -43,7 +43,11 @@ import mod.cdv.tnpc.entity.goal.RestAtPoiGoal;
 import mod.cdv.tnpc.entity.goal.AlertEnemiesGoal;
 import mod.cdv.tnpc.entity.goal.FireAtNearestTargetGoal;
 import mod.cdv.tnpc.entity.goal.InvestigatePlayerAlertGoal;
+import mod.cdv.tnpc.entity.goal.MinorRetaliationGoal;
 import mod.cdv.tnpc.network.AnimationPacket;
+import mod.cdv.tnpc.reputation.FactionExposure;
+import mod.cdv.tnpc.reputation.NpcKillReputation;
+import mod.cdv.tnpc.reputation.ReputationConfig;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
@@ -54,6 +58,8 @@ import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -79,6 +85,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.pathfinder.PathType;
 import net.minecraft.world.level.storage.loot.LootParams;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParamSet;
+import net.neoforged.neoforge.common.damagesource.DamageContainer;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
@@ -96,6 +103,9 @@ implements IGunOperator {
     private NPCTemplate template;
     private Set<EntityType<?>> hostileTypes;
     private int meleeCooldown;
+    private MinorRetaliationGoal minorRetaliation;
+    private Player minorHitAttacker;
+    private Player minorRetaliationTarget;
     private static final EntityDataAccessor<Optional<java.util.UUID>> COMPANION_OWNER=SynchedEntityData.defineId(AutoGunOperator.class,EntityDataSerializers.OPTIONAL_UUID);
     public java.util.UUID syncedCompanionOwner(){return this.entityData.get(COMPANION_OWNER).orElse(null);}
     public void syncCompanionOwner(java.util.UUID owner){this.entityData.set(COMPANION_OWNER,Optional.ofNullable(owner));}
@@ -187,6 +197,8 @@ implements IGunOperator {
         });
         this.goalSelector.addGoal(1, new mod.cdv.tnpc.entity.goal.ConversationGoal(this));
         this.goalSelector.addGoal(3, new mod.cdv.tnpc.companion.CatchUpGoal(this));
+        this.minorRetaliation = new MinorRetaliationGoal(this);
+        this.goalSelector.addGoal(6, this.minorRetaliation);
         this.goalSelector.addGoal(7, new mod.cdv.tnpc.companion.CompanionGoal(this));
         this.goalSelector.addGoal(8, new InvestigatePlayerAlertGoal(this));
         this.goalSelector.addGoal(8, new RestAtPoiGoal(this));
@@ -223,6 +235,7 @@ implements IGunOperator {
                 LivingEntity attacker = this.mob.getLastHurtByMob();
                 return attacker != null && attacker != AutoGunOperator.this
                     && !AutoGunOperator.this.isAlliedTo(attacker)
+                    && (!(attacker instanceof Player) || AutoGunOperator.this.isOpposedTo(attacker))
                     && mod.cdv.tnpc.companion.CompanionCombat.permits(AutoGunOperator.this, attacker)
                     && super.canUse()
                     && PlayerTargetVision.canAcquire(AutoGunOperator.this, attacker);
@@ -302,12 +315,60 @@ implements IGunOperator {
         var attacker=source.getEntity();
         boolean tolerated=!this.level().isClientSide && attacker instanceof net.minecraft.server.level.ServerPlayer player
             && mod.cdv.tnpc.reputation.ReputationConfig.settings().allied(mod.cdv.tnpc.reputation.ReputationAccess.effective(this,player));
-        boolean accepted = super.hurt(source, amount);
-        // Vanilla records its revenge attacker after damage callbacks. Forget a forgiven hit
-        // even if that hit's personal penalty moved the relationship below allied.
-        if(accepted && tolerated && this.getLastHurtByMob()==attacker) this.setLastHurtByMob(null);
-        if (accepted && !this.level().isClientSide) this.becomeAlert();
-        return accepted;
+        Player previousMinorHit = this.minorHitAttacker;
+        this.minorHitAttacker = null;
+        try {
+            boolean accepted = super.hurt(source, amount);
+            // Vanilla records the revenge target after the damage callbacks.
+            if (accepted && this.minorHitAttacker == null && !this.level().isClientSide) {
+                if (tolerated && this.getLastHurtByMob() == attacker) this.setLastHurtByMob(null);
+                this.becomeAlert();
+            }
+            return accepted;
+        } finally {
+            this.minorHitAttacker = previousMinorHit;
+        }
+    }
+
+    @Override
+    public void onDamageTaken(DamageContainer damage) {
+        super.onDamageTaken(damage);
+        float amount = damage.getNewDamage();
+        var source = damage.getSource();
+        if (this.level().isClientSide || !(source.getEntity() instanceof Player player) || amount <= 0) return;
+        if (!this.isAlive() || amount > 5.0F
+            || (player instanceof ServerPlayer serverPlayer && NpcKillReputation.hasRecentKill(serverPlayer, getFactionId()))) {
+            this.minorRetaliation.cancel(player);
+            return;
+        }
+
+        this.minorHitAttacker = player;
+        if (player == this.minorRetaliationTarget) return;
+
+        var origin = DamageEscapeEvents.damageOrigin(source, player);
+        var notice = new PlayerAlertMemory.Notice(origin, this.level().getGameTime(), null, getFactionId());
+        var look = source.getDirectEntity() == player ? player.getEyePosition() : origin;
+        this.minorRetaliation.remember(player, notice, look, amount);
+    }
+
+    @Override
+    public void setLastHurtByMob(@Nullable LivingEntity attacker) {
+        if (attacker != null && attacker == this.minorHitAttacker) return;
+        super.setLastHurtByMob(attacker);
+    }
+
+    public boolean isHandlingMinorHit() { return this.minorHitAttacker != null; }
+
+    public boolean isReturningMinorHit(Player player) { return this.minorRetaliationTarget == player; }
+
+    public void performMinorRetaliation(Player player) {
+        this.minorRetaliationTarget = player;
+        try {
+            this.swing(InteractionHand.MAIN_HAND, true);
+            this.doHurtTarget(player);
+        } finally {
+            this.minorRetaliationTarget = null;
+        }
     }
 
     public String getFactionId() { return relationshipTemplate().faction(); }
@@ -328,7 +389,11 @@ implements IGunOperator {
         return other != null && (other == this || mod.cdv.tnpc.reputation.ReputationConfig.settings().allied(relationTo(other)));
     }
     public boolean isOpposedTo(LivingEntity other) {
-        return other != null && other != this && mod.cdv.tnpc.reputation.ReputationConfig.settings().hostile(relationTo(other));
+        if (other == null || other == this) return false;
+        var settings = ReputationConfig.settings();
+        long relation = relationTo(other);
+        return settings.hostile(relation) || (other instanceof ServerPlayer player && this.template != null
+            && !settings.allied(relation) && FactionExposure.isExposed(player, getFactionId()));
     }
 
     public NPCTemplate relationshipTemplate() {
@@ -431,6 +496,7 @@ implements IGunOperator {
         if (this.isRemoved()) return;
         if (!this.level().isClientSide && this.isAlive()) {
             long now = this.level().getGameTime();
+            this.minorRetaliation.expireUnseenHits(now);
             this.updatePlayerSighting(now);
             PlayerCombatAlerts.tick(this, now);
             if (this.getTarget() != null || this.isOnFire()) this.becomeAlert();

@@ -5,15 +5,25 @@ import org.jetbrains.annotations.Nullable;
 
 /** Local player-alert state. Unloading the NPC discards any unsent notice. */
 public final class PlayerAlertMemory {
-    public record Notice(Vec3 origin, long observedAt, @Nullable Vec3 destination) {
+    public record Notice(Vec3 origin, long observedAt, @Nullable Vec3 destination, @Nullable String assaultedFaction) {
+        public Notice(Vec3 origin, long observedAt, @Nullable Vec3 destination) {
+            this(origin, observedAt, destination, null);
+        }
+
         public Notice(Vec3 origin, long observedAt) {
             this(origin, observedAt, null);
         }
     }
-    public record Focus(Vec3 lookAt, @Nullable Vec3 destination, long observedAt, long expiresAt) {}
+    public record Focus(Vec3 lookAt, @Nullable Vec3 destination, long observedAt, long expiresAt,
+                        @Nullable String assaultedFaction) {
+        public Focus(Vec3 lookAt, @Nullable Vec3 destination, long observedAt, long expiresAt) {
+            this(lookAt, destination, observedAt, expiresAt, null);
+        }
+    }
 
     private Focus focus;
     private Focus lastSighting;
+    private Focus identifiedFocus;
     private Notice pendingNotice;
     private long sendAt;
     private long directIncidentUntil;
@@ -21,6 +31,16 @@ public final class PlayerAlertMemory {
     @Nullable
     public Focus focus(long now) {
         return focus != null && now < focus.expiresAt() ? focus : null;
+    }
+
+    @Nullable
+    public Focus unidentifiedAggression(long now) {
+        Focus current = focus(now);
+        return current != null && current.assaultedFaction() != null && current != identifiedFocus ? current : null;
+    }
+
+    public void identified(Focus clue) {
+        identifiedFocus = clue;
     }
 
     public void sawPlayer(Vec3 feet, Vec3 eyes, long now, int duration) {
@@ -42,13 +62,13 @@ public final class PlayerAlertMemory {
         boolean startNotice = !hasRecentDirectHit(now) && pendingNotice == null;
         directIncidentUntil = now + duration;
         rememberNotice(notice, now, duration);
-        if (pendingNotice != null) pendingNotice = notice;
+        updatePendingNotice(notice);
         return startNotice;
     }
 
     public void rememberNotice(Notice notice, long now, int duration) {
         if (focus(now) == null || notice.observedAt() >= focus.observedAt()) {
-            focus = new Focus(notice.origin(), notice.destination(), notice.observedAt(), now + duration);
+            focus = new Focus(notice.origin(), notice.destination(), notice.observedAt(), now + duration, notice.assaultedFaction());
         }
     }
 

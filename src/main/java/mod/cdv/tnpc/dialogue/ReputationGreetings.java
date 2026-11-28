@@ -40,8 +40,14 @@ public final class ReputationGreetings {
             "hated": ["Make it quick. I'm not in the mood.", "What do you want this time?"],
             "neutral": [],
             "friendly": ["Good to see you again. Need something?", "Hey, glad you're still in one piece."],
-            "allied": ["There you are, friend. What can I do for you?", "Always good to have you around."],
-            "idolized": ["For you? I'll always make time.", "If anyone can get us through this, it's you."]
+            "allied": [
+                "There you are, friend. What can I do for you?",
+                "Always good to have you around."
+            ],
+            "idolized": [
+                "For you? I'll always make time.",
+                "If anyone can get us through this, it's you."
+            ]
           },
           "factions": {},
           "loadouts": {}

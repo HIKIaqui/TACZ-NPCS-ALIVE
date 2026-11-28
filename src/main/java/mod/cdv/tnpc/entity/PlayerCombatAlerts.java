@@ -3,7 +3,10 @@ package mod.cdv.tnpc.entity;
 import java.util.List;
 import mod.cdv.tnpc.data.NpcBehaviorConfig;
 import mod.cdv.tnpc.entity.ai.PlayerAlertMemory.Notice;
+import mod.cdv.tnpc.reputation.FactionExposure;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.phys.Vec3;
 
 /** Sends a player's damage location when a living NPC finishes its warning. */
 public final class PlayerCombatAlerts {
@@ -47,6 +50,10 @@ public final class PlayerCombatAlerts {
     private static void receive(AutoGunOperator ally, Notice notice, long now) {
         ally.getPlayerAlert().rememberNotice(notice, now, duration(ally));
         ally.becomeAlert();
+    }
+
+    public static boolean hasWitness(AutoGunOperator victim, ServerPlayer player, Vec3 origin) {
+        return nearbyAllies(victim).stream().anyMatch(ally -> FactionExposure.canIdentifyAt(ally, player, origin));
     }
 
     private static int duration(AutoGunOperator npc) {

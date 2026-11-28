@@ -19,6 +19,9 @@ public final class CompanionCombat {
     public static void clearSupport(AutoGunOperator npc) { support.remove(npc.getUUID()); }
     @SubscribeEvent public static void hurt(LivingDamageEvent.Post event) {
         if(event.getNewDamage()<=0)return;
+        if (event.getEntity() instanceof AutoGunOperator npc && npc.isHandlingMinorHit()) return;
+        if (event.getEntity() instanceof ServerPlayer player && event.getSource().getEntity() instanceof AutoGunOperator npc
+            && npc.isReturningMinorHit(player)) return;
         if(event.getEntity() instanceof ServerPlayer player
             && event.getSource().getEntity() instanceof LivingEntity attacker && attacker!=player) {
             var memory=attackers.computeIfAbsent(player.getUUID(),id->new LinkedHashMap<>());
@@ -29,7 +32,7 @@ public final class CompanionCombat {
         if(event.getSource().getEntity() instanceof ServerPlayer player && event.getEntity()!=player)
             supportAttack(player,event.getEntity());
     }
-    private static void supportAttack(ServerPlayer player,LivingEntity target) {
+    public static void supportAttack(ServerPlayer player,LivingEntity target) {
         if(!target.isAlive() || target.isRemoved() || target.level()!=player.level())return;
         if(target instanceof AutoGunOperator friend && Companions.owns(friend,player))return;
         long now=player.level().getGameTime();support.entrySet().removeIf(e->e.getValue().until()<=now);
