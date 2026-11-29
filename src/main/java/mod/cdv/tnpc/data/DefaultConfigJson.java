@@ -315,7 +315,7 @@ public final class DefaultConfigJson {
         """;
 
     public static final String REQUESTS = """
-        {"defaults":{"enabled":true,"personalReward":5,"factionReward":0,"cooldownTicks":24000,"minimumReputation":-49,"currencyRewardMultiplier":1.5},"loadouts":{}}
+        {"defaults":{"enabled":true,"personalReward":5,"factionReward":1,"cooldownTicks":24000,"minimumReputation":-49,"currencyRewardMultiplier":1.5},"loadouts":{}}
         """;
 
     public static final String OFFLINE_ACTIONS = """
@@ -329,7 +329,7 @@ public final class DefaultConfigJson {
             "placeCampfire": { "enabled": true, "cost": 2, "weight": 1 },
             "rest": { "enabled": true, "cost": 1, "weight": 1 },
             "meetAllies": { "enabled": true, "cost": 5, "weight": 1 },
-            "loot": { "enabled": true, "cost": 2, "weight": 1 },
+            "loot": { "enabled": true, "cost": 2, "weight": 2 },
             "share": { "enabled": true, "cost": 1, "weight": 1 },
             "move": { "enabled": true, "cost": 1, "weight": 1 }
           },
