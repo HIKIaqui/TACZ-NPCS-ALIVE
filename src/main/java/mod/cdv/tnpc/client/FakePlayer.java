@@ -13,6 +13,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.client.resources.PlayerSkin;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.PlayerModelPart;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.NotNull;
@@ -23,10 +24,44 @@ extends RemotePlayer
 implements IGunOperator {
     public final AutoGunOperator link;
     private PlayerSkin skin = null;
+    private int restFoodSeenAt = -1;
 
     public FakePlayer(ClientLevel p_252213_, GameProfile p_250471_, AutoGunOperator link) {
         super(p_252213_, p_250471_);
         this.link = link;
+    }
+
+    public void updateRestFoodPose() {
+        if (!eatingAtRest()) restFoodSeenAt = -1;
+        else if (restFoodSeenAt < 0) restFoodSeenAt = this.tickCount;
+    }
+
+    public boolean eatingAtRest() {
+        return this.link != null && !this.link.getRestFood().isEmpty();
+    }
+
+    @Override public boolean isUsingItem() {
+        return eatingAtRest() || super.isUsingItem();
+    }
+
+    @Override public ItemStack getUseItem() {
+        return eatingAtRest() ? this.link.getRestFood() : super.getUseItem();
+    }
+
+    @Override public InteractionHand getUsedItemHand() {
+        return eatingAtRest() ? InteractionHand.OFF_HAND : super.getUsedItemHand();
+    }
+
+    @Override public int getUseItemRemainingTicks() {
+        return eatingAtRest()
+            ? Math.max(1, this.link.getRestFood().getUseDuration(this.link) - getTicksUsingItem())
+            : super.getUseItemRemainingTicks();
+    }
+
+    @Override public int getTicksUsingItem() {
+        return eatingAtRest()
+            ? (restFoodSeenAt < 0 ? 0 : Math.max(0, this.tickCount - restFoodSeenAt))
+            : super.getTicksUsingItem();
     }
 
     public boolean isModelPartShown(PlayerModelPart p_36171_) {

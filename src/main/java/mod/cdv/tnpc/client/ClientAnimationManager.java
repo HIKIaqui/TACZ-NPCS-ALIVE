@@ -13,13 +13,12 @@ import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Pose;
-import net.minecraft.world.item.ItemStack;
 
 public final class ClientAnimationManager {
     public static void reload(int entityId) {
         FakePlayer plr = AutoGunOperatorRenderer.fakePlayerCache.get(Minecraft.getInstance().level.getEntity(entityId));
         if (plr != null) {
-            TimelessAPI.getGunDisplay((ItemStack)plr.getMainHandItem()).ifPresent(index -> {
+            TimelessAPI.getGunDisplay(plr.link.getMainHandItem()).ifPresent(index -> {
                 if (!plr.isSwimming() && plr.getPose() == Pose.SWIMMING) {
                     AnimationManager.playOnceAnimation((AbstractClientPlayer)plr, (GunDisplayInstance)index, (ResourceLocation)PlayerAnimatorCompat.ONCE_UPPER_ANIMATION, (String)"lie_reload");
                 } else {
@@ -32,7 +31,7 @@ public final class ClientAnimationManager {
     public static void melee(int entityId) {
         FakePlayer plr = AutoGunOperatorRenderer.fakePlayerCache.get(Minecraft.getInstance().level.getEntity(entityId));
         if (plr != null) {
-            TimelessAPI.getGunDisplay((ItemStack)plr.getMainHandItem()).ifPresent(index -> {
+            TimelessAPI.getGunDisplay(plr.link.getMainHandItem()).ifPresent(index -> {
                 int randomIndex = plr.getRandom().nextInt(3);
                 String animationName = switch (randomIndex) {
                     case 0 -> "melee_upper";

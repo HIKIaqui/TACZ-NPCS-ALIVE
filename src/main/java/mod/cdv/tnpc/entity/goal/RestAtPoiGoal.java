@@ -20,6 +20,7 @@ import net.neoforged.neoforge.event.EventHooks;
 public class RestAtPoiGoal extends Goal {
     private enum Phase { MOVING, BUILDING, LIGHTING, RESTING, STOPPED }
     private final AutoGunOperator op;
+    private final RestActivities activities;
     private long nextAttemptTick, travelDeadline, restUntil, actionUntil, nextSocialScanTick;
     private Phase phase = Phase.STOPPED;
     private boolean plannedNew;
@@ -31,6 +32,7 @@ public class RestAtPoiGoal extends Goal {
 
     public RestAtPoiGoal(AutoGunOperator op) {
         this.op = op;
+        this.activities = new RestActivities(op);
         settings = NpcBehaviorConfig.restFor("default");
         campfire = NpcBehaviorConfig.campfireFor("default");
         setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
@@ -38,7 +40,7 @@ public class RestAtPoiGoal extends Goal {
     @Override public boolean requiresUpdateEveryTick() { return true; }
     private boolean isPeaceful() {
         return op.canBeginRest() && !op.isAggressive() && !op.isOnFire()
-            && op.getDataHolder().reloadStateType == com.tacz.guns.api.entity.ReloadState.StateType.NOT_RELOADING
+            && (!op.getDataHolder().reloadStateType.isReloading() || (phase == Phase.RESTING && activities.startedReload()))
             && (op.getLastHurtByMob() == null || op.tickCount - op.getLastHurtByMobTimestamp() > 100);
     }
     private boolean accepts(Holder<PoiType> type) {
@@ -141,10 +143,11 @@ public class RestAtPoiGoal extends Goal {
     }
     private void beginRest(long now) {
         phase = Phase.RESTING; op.beginResting();
+        activities.begin(now);
         if (restUntil == 0) restUntil = now + roll(settings.minDurationTicks(), settings.maxDurationTicks());
     }
     private void beginAction(Phase action, long now) {
-        op.endResting(); op.getNavigation().stop(); phase = action;
+        op.endResting(); activities.stop(); op.getNavigation().stop(); phase = action;
         actionUntil = now + (action == Phase.BUILDING ? campfire.buildDurationTicks() : campfire.igniteDurationTicks());
         if (action == Phase.BUILDING) op.getPersistentData().putLong("tnpcNextCampfire", now + campfire.creationCooldownTicks());
     }
@@ -171,6 +174,8 @@ public class RestAtPoiGoal extends Goal {
         }
         if (phase != Phase.RESTING) return;
         if (state.is(Blocks.CAMPFIRE) && !state.getValue(CampfireBlock.LIT)) { beginAction(Phase.LIGHTING, now); return; }
+        if (!isPeaceful()) return;
+        activities.maintenance(level, now, restUntil, settings.maintenance());
         if (now >= nextSocialScanTick) {
             nextSocialScanTick = now + 40;
             socialPartner = settings.socialRadius() <= 0 ? null : level.getEntitiesOfClass(AutoGunOperator.class,
@@ -183,13 +188,16 @@ public class RestAtPoiGoal extends Goal {
             && op.distanceToSqr(socialPartner) <= settings.socialRadius() * settings.socialRadius()) {
             mod.cdv.tnpc.inventory.NpcItemActions.share(op, socialPartner);
             op.getLookControl().setLookAt(socialPartner, 20, 20);
+            activities.converse(level, socialPartner, now, settings.conversation());
+        } else {
+            activities.converse(level, null, now, settings.conversation());
+            op.getLookControl().setLookAt(meetingPoint.getX() + 0.5, op.getEyeY(), meetingPoint.getZ() + 0.5, 20, 20);
         }
-        else op.getLookControl().setLookAt(meetingPoint.getX() + 0.5, op.getEyeY(), meetingPoint.getZ() + 0.5, 20, 20);
     }
     private int roll(int min, int max) { return op.getRandom().nextInt(min, max + 1); }
     @Override public void stop() {
         if (op.getTarget() != null || op.hurtTime > 0 || op.isOnFire()) op.becomeAlert();
-        op.endResting(); op.getNavigation().stop(); CampfireEvents.RESERVATIONS.release(op.getUUID());
+        op.endResting(); activities.stop(); op.getNavigation().stop(); CampfireEvents.RESERVATIONS.release(op.getUUID());
         nextAttemptTick = op.level().getGameTime() + (restUntil != 0
             ? roll(settings.minCooldownTicks(), settings.maxCooldownTicks()) : settings.searchIntervalTicks());
         phase = Phase.STOPPED; socialPartner = null; path = null; meetingPoint = null; destination = null; plannedNew = false;

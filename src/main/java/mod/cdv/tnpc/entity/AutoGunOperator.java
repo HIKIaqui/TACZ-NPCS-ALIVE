@@ -31,6 +31,7 @@ import com.tacz.guns.resource.pojo.data.gun.Bolt;
 import com.tacz.guns.resource.pojo.data.gun.BulletData;
 import com.tacz.guns.resource.pojo.data.gun.GunData;
 import com.tacz.guns.resource.pojo.data.gun.GunDefaultMeleeData;
+import com.tacz.guns.util.AttachmentDataUtils;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -109,7 +110,11 @@ implements IGunOperator {
     private static final EntityDataAccessor<Optional<java.util.UUID>> COMPANION_OWNER=SynchedEntityData.defineId(AutoGunOperator.class,EntityDataSerializers.OPTIONAL_UUID);
     public java.util.UUID syncedCompanionOwner(){return this.entityData.get(COMPANION_OWNER).orElse(null);}
     public void syncCompanionOwner(java.util.UUID owner){this.entityData.set(COMPANION_OWNER,Optional.ofNullable(owner));}
+    private static final EntityDataAccessor<ItemStack> REST_FOOD =
+        SynchedEntityData.defineId(AutoGunOperator.class, EntityDataSerializers.ITEM_STACK);
     private static final EntityDataAccessor<CompoundTag> SYNCED_SKIN = SynchedEntityData.defineId(AutoGunOperator.class, (EntityDataSerializer)EntityDataSerializers.COMPOUND_TAG);
+    private static final EntityDataAccessor<Boolean> RESTING =
+        SynchedEntityData.defineId(AutoGunOperator.class, EntityDataSerializers.BOOLEAN);
     private final LivingEntity tacz$shooter = this;
     public final ShooterDataHolder tacz$data = new ShooterDataHolder();
     private final LivingEntityDrawGun tacz$draw;
@@ -274,8 +279,26 @@ implements IGunOperator {
         this.becomeAlert();
     }
 
-    public void beginResting() { this.awareness.beginRest(); }
-    public void endResting() { this.awareness.endRest(); }
+    public void beginResting() {
+        this.awareness.beginRest();
+        this.entityData.set(RESTING, true);
+    }
+
+    public void endResting() {
+        this.awareness.endRest();
+        this.entityData.set(RESTING, false);
+    }
+
+    public ItemStack getRestFood() { return this.entityData.get(REST_FOOD); }
+    public void setRestFood(ItemStack stack) { this.entityData.set(REST_FOOD, stack); }
+
+    public ItemStack getDisplayedHandItem(InteractionHand hand) {
+        if (!this.entityData.get(RESTING)) return this.getItemInHand(hand);
+        if (hand == InteractionHand.OFF_HAND) return this.getRestFood();
+        ItemStack weapon = this.getMainHandItem();
+        return weapon.getItem() instanceof ModernKineticGunItem && this.getSynReloadState().getStateType().isReloading()
+            ? weapon : ItemStack.EMPTY;
+    }
     public void becomeAlert() {
         this.becomeAlertFor(this.playerAlertDuration());
     }
@@ -527,10 +550,12 @@ implements IGunOperator {
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
         builder.define(COMPANION_OWNER,Optional.empty());
+        builder.define(REST_FOOD, ItemStack.EMPTY);
         CompoundTag tag = new CompoundTag();
         tag.putString("texture", NPCTemplate.DEFAULT_SKIN.texture());
         tag.putBoolean("slim", NPCTemplate.DEFAULT_SKIN.slim());
         builder.define(SYNCED_SKIN, tag);
+        builder.define(RESTING, false);
     }
 
     public ResourceLocation getPlayerSkin() {
@@ -753,8 +778,33 @@ implements IGunOperator {
     }
 
     public void reload() {
+        startGunReload();
+    }
+
+    public boolean reloadForRest() {
+        ItemStack equipped = this.getMainHandItem();
+        if (!(equipped.getItem() instanceof ModernKineticGunItem gun) || !this.drawn) return false;
+        var index = TimelessAPI.getCommonGunIndex(gun.getGunId(equipped));
+        if (index.isEmpty()) return false;
+        int capacity = AttachmentDataUtils.getAmmoCountWithAttachment(equipped, index.get().getGunData());
+        if (capacity <= 0) return false;
+        if (gun.getCurrentAmmoCount(equipped) >= capacity) {
+            if (this.fireAtNearestTargetGoal.gunState == FireAtNearestTargetGoal.GunState.EMPTY) {
+                this.fireAtNearestTargetGoal.gunState = FireAtNearestTargetGoal.GunState.LOADED;
+            }
+            return false;
+        }
+        if (!startGunReload()) return false;
+        this.fireAtNearestTargetGoal.gunState = FireAtNearestTargetGoal.GunState.RELOADING;
+        return true;
+    }
+
+    private boolean startGunReload() {
+        if (this.tacz$data.reloadStateType.isReloading()) return false;
         this.tacz$reload.reload();
-        PacketDistributor.sendToPlayersTrackingEntity((Entity)this, (CustomPacketPayload)new AnimationPacket((byte) 0, this.getId()), (CustomPacketPayload[])new CustomPacketPayload[0]);
+        if (!this.tacz$data.reloadStateType.isReloading()) return false;
+        PacketDistributor.sendToPlayersTrackingEntity(this, new AnimationPacket((byte) 0, this.getId()));
+        return true;
     }
 
     public void aim(boolean isAim) {

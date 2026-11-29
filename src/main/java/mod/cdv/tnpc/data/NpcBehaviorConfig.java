@@ -23,7 +23,11 @@ public final class NpcBehaviorConfig {
     public record RestSettings(boolean enabled, Set<ResourceLocation> poiTypes, int searchRadius,
         int searchIntervalTicks, double chance, int minDurationTicks, int maxDurationTicks,
         int minCooldownTicks, int maxCooldownTicks, int travelTimeoutTicks, double speed,
-        double socialRadius) {}
+        double socialRadius, RestMaintenanceSettings maintenance, RestConversationSettings conversation) {}
+
+    public record RestMaintenanceSettings(int checkIntervalTicks, boolean reloadWeapons, boolean eatFood,
+        double eatAtFullHealthChance, double nutritionHealingMultiplier) {}
+    public record RestConversationSettings(boolean enabled, int minIntervalTicks, int maxIntervalTicks, double particleChance) {}
 
     public record PerceptionSettings(boolean enabled, double calmRange, double restingRange,
         double alertRange, int alertDurationTicks, double allyAlertRadius) {}
@@ -58,7 +62,8 @@ public final class NpcBehaviorConfig {
         CombatAwarenessSettings awareness, Map<String, CombatAwarenessSettings> awarenessLoadouts) {}
     private static final RestSettings BUILTIN = new RestSettings(true,
         Set.of(ResourceLocation.withDefaultNamespace("meeting")), 24, 100, 0.5,
-        200, 600, 600, 1800, 200, 1.0, 6.0);
+        200, 600, 600, 1800, 200, 1.0, 6.0,
+        new RestMaintenanceSettings(100, true, true, 0.02, 1.0), new RestConversationSettings(true, 50, 120, 0.2));
     private static final PerceptionSettings BUILTIN_PERCEPTION = new PerceptionSettings(true, 16, 6, 48, 600, 12);
     private static final CampfireSettings BUILTIN_CAMPFIRE = new CampfireSettings(true, true, true, 2400, 60, 40, true);
     private static final CampfireWorldSettings BUILTIN_CAMPFIRES = new CampfireWorldSettings(true, 6000, 4, 12);
@@ -267,7 +272,9 @@ public final class NpcBehaviorConfig {
             integer(o, "maxCooldownTicks", fallback.maxCooldownTicks()),
             integer(o, "travelTimeoutTicks", fallback.travelTimeoutTicks()),
             number(o, "speed", fallback.speed()),
-            number(o, "socialRadius", fallback.socialRadius()));
+            number(o, "socialRadius", fallback.socialRadius()),
+            readRestMaintenance(section(o, "maintenance"), fallback.maintenance()),
+            readRestConversation(section(o, "conversation"), fallback.conversation()));
         if (settings.searchRadius() < 1 || settings.searchRadius() > 64
             || settings.searchIntervalTicks() < 20 || settings.searchIntervalTicks() > 72000
             || !Double.isFinite(settings.chance()) || settings.chance() < 0 || settings.chance() > 1
@@ -277,6 +284,32 @@ public final class NpcBehaviorConfig {
             || !Double.isFinite(settings.speed()) || settings.speed() <= 0 || settings.speed() > 4
             || !Double.isFinite(settings.socialRadius()) || settings.socialRadius() < 0 || settings.socialRadius() > 24) {
             throw new IllegalArgumentException("Invalid rest settings: " + settings);
+        }
+        return settings;
+    }
+
+    private static RestMaintenanceSettings readRestMaintenance(JsonObject json, RestMaintenanceSettings fallback) {
+        var settings = new RestMaintenanceSettings(integer(json, "checkIntervalTicks", fallback.checkIntervalTicks()),
+            bool(json, "reloadWeapons", fallback.reloadWeapons()), bool(json, "eatFood", fallback.eatFood()),
+            number(json, "eatAtFullHealthChance", fallback.eatAtFullHealthChance()),
+            number(json, "nutritionHealingMultiplier", fallback.nutritionHealingMultiplier()));
+        if (!validDuration(settings.checkIntervalTicks())
+            || !(settings.eatAtFullHealthChance() >= 0 && settings.eatAtFullHealthChance() <= 1)
+            || !Double.isFinite(settings.nutritionHealingMultiplier()) || settings.nutritionHealingMultiplier() < 0) {
+            throw new IllegalArgumentException("Invalid rest.maintenance settings: " + settings);
+        }
+        return settings;
+    }
+
+    private static RestConversationSettings readRestConversation(JsonObject json, RestConversationSettings fallback) {
+        var settings = new RestConversationSettings(bool(json, "enabled", fallback.enabled()),
+            integer(json, "minIntervalTicks", fallback.minIntervalTicks()),
+            integer(json, "maxIntervalTicks", fallback.maxIntervalTicks()),
+            number(json, "particleChance", fallback.particleChance()));
+        if (!validDuration(settings.minIntervalTicks()) || !validDuration(settings.maxIntervalTicks())
+            || settings.maxIntervalTicks() < settings.minIntervalTicks()
+            || !(settings.particleChance() >= 0 && settings.particleChance() <= 1)) {
+            throw new IllegalArgumentException("Invalid rest.conversation settings: " + settings);
         }
         return settings;
     }

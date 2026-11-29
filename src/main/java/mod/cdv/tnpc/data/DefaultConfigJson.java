@@ -36,13 +36,26 @@ public final class DefaultConfigJson {
             "searchRadius": 24,
             "searchIntervalTicks": 100,
             "chance": 0.5,
-            "minDurationTicks": 200,
-            "maxDurationTicks": 600,
+            "minDurationTicks": 600,
+            "maxDurationTicks": 1200,
             "minCooldownTicks": 600,
             "maxCooldownTicks": 1800,
             "travelTimeoutTicks": 200,
             "speed": 1.0,
-            "socialRadius": 6.0
+            "socialRadius": 6.0,
+            "maintenance": {
+              "checkIntervalTicks": 100,
+              "reloadWeapons": true,
+              "eatFood": true,
+              "eatAtFullHealthChance": 0.02,
+              "nutritionHealingMultiplier": 1.0
+            },
+            "conversation": {
+              "enabled": true,
+              "minIntervalTicks": 50,
+              "maxIntervalTicks": 120,
+              "particleChance": 0.2
+            }
           },
           "perception": {
             "enabled": true,

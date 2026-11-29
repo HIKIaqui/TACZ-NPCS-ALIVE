@@ -27,6 +27,7 @@ import net.minecraft.client.renderer.entity.layers.ParrotOnShoulderLayer;
 import net.minecraft.client.renderer.entity.layers.PlayerItemInHandLayer;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
 import org.jetbrains.annotations.NotNull;
@@ -76,8 +77,13 @@ extends HumanoidMobRenderer<AutoGunOperator, AutoGunOperatorModel> {
         plr.swingTime = op.swingTime;
         plr.setHealth(op.getHealth());
         for (EquipmentSlot value : EquipmentSlot.values()) {
-            plr.setItemSlot(value, op.getItemBySlot(value));
+            plr.setItemSlot(value, switch (value) {
+                case MAINHAND -> op.getDisplayedHandItem(InteractionHand.MAIN_HAND);
+                case OFFHAND -> op.getDisplayedHandItem(InteractionHand.OFF_HAND);
+                default -> op.getItemBySlot(value);
+            });
         }
+        plr.updateRestFoodPose();
         if (plr.link.isSlim()) {
             this.slimRenderer.render((AbstractClientPlayer)plr, i1, i2, poseStack, bufferSource, i3);
         } else {

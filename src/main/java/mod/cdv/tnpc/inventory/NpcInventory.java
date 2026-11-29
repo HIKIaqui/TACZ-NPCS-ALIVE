@@ -7,6 +7,7 @@ import net.minecraft.nbt.*;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.UseAnim;
 
 /** Bounded new cargo; existing/initial cargo is never truncated. Equipment has separate ownership. */
 public final class NpcInventory {
@@ -21,6 +22,28 @@ public final class NpcInventory {
         for(EquipmentSlot slot:EquipmentSlot.values()) { var stack=owner.getItemBySlot(slot); if(!stack.isEmpty()) all.add(stack.copy()); }
         return all;
     }
+    public ItemStack findFoodForRest() {
+        for (ItemStack stack : cargo) {
+            if (!stack.isEmpty() && stack.getUseAnimation() == UseAnim.EAT && stack.getFoodProperties(owner) != null) {
+                return stack.copyWithCount(1);
+            }
+        }
+        return ItemStack.EMPTY;
+    }
+
+    public boolean eatOne(ItemStack selected) {
+        for (var iterator = cargo.iterator(); iterator.hasNext(); ) {
+            ItemStack stack = iterator.next();
+            if (!ItemStack.isSameItemSameComponents(stack, selected)) continue;
+            ItemStack portion = stack.split(1);
+            if (stack.isEmpty()) iterator.remove();
+            ItemStack remainder = portion.finishUsingItem(owner.level(), owner);
+            if (!remainder.isEmpty()) InventoryExchange.insert(cargo, remainder);
+            return true;
+        }
+        return false;
+    }
+
     /** Template extras are created before final positioning. Retain them, including intentional oversized templates. */
     public void storeInitial(ItemStack stack) { InventoryExchange.insert(cargo,stack); }
     /** No replacement or dropping: returns the exact number accepted, leaving the input untouched. */

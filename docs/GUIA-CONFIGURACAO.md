@@ -174,6 +174,22 @@ Os exemplos preservam as skins e tabelas originais de villagers/illagers. Campos
 
 `placeCampfire` offline depende de `campfire.canCreate`. A ação offline `rest` cura; o grupo `rest` do comportamento controla descanso ativo em POIs. O exemplo diferencia levemente a chance de descanso de villagers/illagers.
 
+### Atividades durante o descanso
+
+Quando chega ao ponto de descanso, o NPC faz uma primeira checagem de manutenção e a repete a cada 100 ticks por padrão. Ele completa o carregador da arma equipada usando a recarga do TaCZ. Depois, pode comer um item da mochila e recuperar vida proporcional à nutrição. A comida é consumida só quando a refeição termina.
+
+| Opção em `rest` | Padrão | Efeito |
+|---|---:|---|
+| `maintenance.checkIntervalTicks` | 100 | Intervalo entre checagens de munição e comida. |
+| `maintenance.reloadWeapons`, `maintenance.eatFood` | `true` | Habilitam recarga e comida separadamente. |
+| `maintenance.eatAtFullHealthChance` | 0.02 | Chance por checagem de comer mesmo com vida cheia. |
+| `maintenance.nutritionHealingMultiplier` | 1.0 | Pontos de vida recuperados por ponto de nutrição. Dois pontos de vida equivalem a um coração. |
+| `conversation.enabled` | `true` | Ativa as falas de villager na conversa entre NPCs. |
+| `conversation.minIntervalTicks`, `conversation.maxIntervalTicks` | 50, 120 | Faixa de tempo, em ticks, entre falas de um NPC. |
+| `conversation.particleChance` | 0.2 | Chance de uma fala vir com uma reação visível acima do NPC. |
+
+Use `loadouts.<id>.rest` para mudar essas opções por loadout. Cada campo omitido herda a configuração global.
+
 ### Furtividade e reação ao combate
 
 Cada opção em `combatAwareness` também é aceita em `loadouts.<id>.combatAwareness`. Campos omitidos no loadout usam os valores globais.
