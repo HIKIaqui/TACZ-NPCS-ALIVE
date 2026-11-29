@@ -176,7 +176,7 @@ Os exemplos preservam as skins e tabelas originais de villagers/illagers. Campos
 
 ### Atividades durante o descanso
 
-Quando chega ao ponto de descanso, o NPC faz uma primeira checagem de manutenção e a repete a cada 100 ticks por padrão. Ele completa o carregador da arma equipada usando a recarga do TaCZ. Depois, pode comer um item da mochila e recuperar vida proporcional à nutrição. A comida é consumida só quando a refeição termina.
+Quando chega ao ponto de descanso, o NPC faz uma primeira checagem de manutenção e a repete a cada 100 ticks por padrão. Ele completa o carregador da arma equipada usando a recarga do TaCZ. Depois, pode comer um item da mochila e recuperar vida proporcional à nutrição. A comida é consumida só quando a refeição termina. Junto a uma fogueira, NPCs parados se sentam entre as conversas e podem comer sentados. Ao conversar, os dois participantes ficam de pé e de mãos vazias. A arma só aparece nas mãos durante a recarga ou depois do descanso.
 
 | Opção em `rest` | Padrão | Efeito |
 |---|---:|---|

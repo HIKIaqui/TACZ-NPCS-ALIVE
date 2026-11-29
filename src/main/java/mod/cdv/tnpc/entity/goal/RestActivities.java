@@ -11,6 +11,7 @@ import net.minecraft.world.item.ItemStack;
 
 /** Activities run only after the NPC has arrived at its resting spot. */
 final class RestActivities {
+    private static final int CONVERSATION_LINE_TICKS = 40;
     private final AutoGunOperator npc;
     private long nextResourceCheck;
     private boolean restReload;
@@ -84,7 +85,8 @@ final class RestActivities {
         }
         if (now < nextLine || !food.isEmpty() || restReload) return;
         nextLine = now + nextLineDelay(settings);
-        if (!npc.getSensing().hasLineOfSight(partner)) return;
+        if (!npc.getSensing().hasLineOfSight(partner)
+            || !npc.beginRestConversation(partner, now + CONVERSATION_LINE_TICKS)) return;
 
         var random = npc.getRandom();
         var voice = SoundEvents.VILLAGER_AMBIENT;
@@ -103,7 +105,7 @@ final class RestActivities {
     }
 
     private void bite(ServerLevel level) {
-        var mouth = npc.getEyePosition().add(npc.getViewVector(1.0F).scale(0.35)).add(0, -0.2, 0);
+        var mouth = npc.getEyePosition().add(npc.getViewVector(1.0F).scale(0.35)).add(0, npc.isSittingAtRest() ? -0.8 : -0.2, 0);
         level.sendParticles(new ItemParticleOption(ParticleTypes.ITEM, food), mouth.x, mouth.y, mouth.z,
             5, 0.08, 0.06, 0.08, 0.04);
         npc.playSound(npc.getEatingSound(food), 0.5F, 0.9F + npc.getRandom().nextFloat() * 0.2F);

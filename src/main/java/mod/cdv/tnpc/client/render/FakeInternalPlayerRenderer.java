@@ -1,6 +1,7 @@
 // Reconstructed from TacZ: NPCs 2.1.0 using CFR 0.152. Original author: Corbin Smith.
 package mod.cdv.tnpc.client.render;
 
+import com.mojang.blaze3d.vertex.PoseStack;
 import mod.cdv.tnpc.client.FakePlayer;
 import mod.cdv.tnpc.client.render.AutoGunOperatorRenderer;
 import net.minecraft.client.model.PlayerModel;
@@ -23,6 +24,15 @@ extends PlayerRenderer {
         this.link = link;
     }
 
+    @Override
+    protected void setupRotations(AbstractClientPlayer entity, PoseStack poseStack, float ageInTicks,
+                                  float rotationYaw, float partialTick, float scale) {
+        super.setupRotations(entity, poseStack, ageInTicks, rotationYaw, partialTick, scale);
+        if (entity instanceof FakePlayer npc && npc.link.isSittingAtRest()) {
+            poseStack.translate(0, -0.6, 0);
+        }
+    }
+
     protected boolean shouldShowName(AbstractClientPlayer p_115333_) {
         if (p_115333_ instanceof FakePlayer) {
             FakePlayer plr = (FakePlayer)p_115333_;
@@ -38,6 +48,7 @@ extends PlayerRenderer {
         @Override
         public void setupAnim(AbstractClientPlayer entity, float limbSwing, float limbSwingAmount,
                               float ageInTicks, float netHeadYaw, float headPitch) {
+            if (entity instanceof FakePlayer npc && npc.link.isSittingAtRest()) this.riding = true;
             super.setupAnim(entity, limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch);
             if (!(entity instanceof FakePlayer npc) || !npc.eatingAtRest()) return;
 

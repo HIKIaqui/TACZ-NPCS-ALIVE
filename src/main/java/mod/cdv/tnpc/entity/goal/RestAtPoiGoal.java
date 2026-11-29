@@ -154,7 +154,12 @@ public class RestAtPoiGoal extends Goal {
     @Override public void tick() {
         if (phase == Phase.STOPPED || meetingPoint == null) return;
         ServerLevel level = (ServerLevel)op.level(); long now = level.getGameTime();
-        if (!CampfireEvents.RESERVATIONS.refresh(op.getUUID(), now)) { phase = Phase.STOPPED; return; }
+        if (!CampfireEvents.RESERVATIONS.refresh(op.getUUID(), now)) {
+            op.endResting();
+            activities.stop();
+            phase = Phase.STOPPED;
+            return;
+        }
         var state = level.getBlockState(meetingPoint);
         if (phase == Phase.MOVING && arrived()) {
             op.getNavigation().stop();
@@ -174,7 +179,10 @@ public class RestAtPoiGoal extends Goal {
         }
         if (phase != Phase.RESTING) return;
         if (state.is(Blocks.CAMPFIRE) && !state.getValue(CampfireBlock.LIT)) { beginAction(Phase.LIGHTING, now); return; }
-        if (!isPeaceful()) return;
+        if (!isPeaceful()) {
+            op.setSittingAtRest(false);
+            return;
+        }
         activities.maintenance(level, now, restUntil, settings.maintenance());
         if (now >= nextSocialScanTick) {
             nextSocialScanTick = now + 40;
@@ -182,17 +190,24 @@ public class RestAtPoiGoal extends Goal {
                 op.getBoundingBox().inflate(settings.socialRadius()), other -> other != op && other.isAlive()
                     && other.getTarget() == null && other.getNavigation().isDone() && !op.isOpposedTo(other)
                     && !other.isOpposedTo(op) && op.getSensing().hasLineOfSight(other))
-                .stream().min(Comparator.comparingDouble(op::distanceToSqr)).orElse(null);
+                .stream().min(Comparator.<AutoGunOperator, Boolean>comparing(other -> !other.canTalkAtRest())
+                    .thenComparingDouble(op::distanceToSqr)).orElse(null);
         }
         if (socialPartner != null && socialPartner.isAlive() && socialPartner.getTarget() == null
             && op.distanceToSqr(socialPartner) <= settings.socialRadius() * settings.socialRadius()) {
             mod.cdv.tnpc.inventory.NpcItemActions.share(op, socialPartner);
-            op.getLookControl().setLookAt(socialPartner, 20, 20);
-            activities.converse(level, socialPartner, now, settings.conversation());
-        } else {
-            activities.converse(level, null, now, settings.conversation());
-            op.getLookControl().setLookAt(meetingPoint.getX() + 0.5, op.getEyeY(), meetingPoint.getZ() + 0.5, 20, 20);
         }
+        AutoGunOperator conversationPartner = op.getRestConversationPartner();
+        AutoGunOperator candidate = conversationPartner != null ? conversationPartner : socialPartner;
+        boolean canConverse = candidate != null && candidate.canTalkAtRest() && !op.isOpposedTo(candidate)
+            && !candidate.isOpposedTo(op) && op.distanceToSqr(candidate) <= settings.socialRadius() * settings.socialRadius();
+        activities.converse(level, canConverse ? candidate : null, now, settings.conversation());
+
+        conversationPartner = op.getRestConversationPartner();
+        boolean talking = conversationPartner != null;
+        op.setSittingAtRest(state.is(Blocks.CAMPFIRE) && op.isStationaryAtRest() && !talking);
+        if (talking) op.getLookControl().setLookAt(conversationPartner, 20, 20);
+        else op.getLookControl().setLookAt(meetingPoint.getX() + 0.5, op.getEyeY(), meetingPoint.getZ() + 0.5, 20, 20);
     }
     private int roll(int min, int max) { return op.getRandom().nextInt(min, max + 1); }
     @Override public void stop() {

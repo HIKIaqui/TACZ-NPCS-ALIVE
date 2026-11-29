@@ -115,6 +115,10 @@ implements IGunOperator {
     private static final EntityDataAccessor<CompoundTag> SYNCED_SKIN = SynchedEntityData.defineId(AutoGunOperator.class, (EntityDataSerializer)EntityDataSerializers.COMPOUND_TAG);
     private static final EntityDataAccessor<Boolean> RESTING =
         SynchedEntityData.defineId(AutoGunOperator.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Boolean> SITTING_AT_REST =
+        SynchedEntityData.defineId(AutoGunOperator.class, EntityDataSerializers.BOOLEAN);
+    private AutoGunOperator restConversationPartner;
+    private long restConversationUntil;
     private final LivingEntity tacz$shooter = this;
     public final ShooterDataHolder tacz$data = new ShooterDataHolder();
     private final LivingEntityDrawGun tacz$draw;
@@ -287,6 +291,53 @@ implements IGunOperator {
     public void endResting() {
         this.awareness.endRest();
         this.entityData.set(RESTING, false);
+        setSittingAtRest(false);
+        endRestConversation();
+    }
+
+    public boolean isSittingAtRest() { return this.entityData.get(SITTING_AT_REST); }
+
+    public void setSittingAtRest(boolean sitting) { this.entityData.set(SITTING_AT_REST, sitting); }
+
+    public boolean isStationaryAtRest() {
+        return this.entityData.get(RESTING) && this.isAlive() && this.canBeginRest() && !this.isAggressive()
+            && !this.isOnFire() && this.onGround() && this.getNavigation().isDone()
+            && this.getDeltaMovement().horizontalDistanceSqr() < 0.0025;
+    }
+
+    public boolean canTalkAtRest() {
+        return isStationaryAtRest() && getRestFood().isEmpty() && !this.tacz$data.reloadStateType.isReloading();
+    }
+
+    @Nullable
+    public AutoGunOperator getRestConversationPartner() {
+        AutoGunOperator partner = this.restConversationPartner;
+        if (partner != null && (this.level().getGameTime() >= this.restConversationUntil
+            || partner.level() != this.level() || !canTalkAtRest() || !partner.canTalkAtRest())) {
+            endRestConversation();
+            return null;
+        }
+        return partner;
+    }
+
+    public boolean beginRestConversation(AutoGunOperator partner, long until) {
+        if (partner == this || partner.level() != this.level() || !canTalkAtRest() || !partner.canTalkAtRest()) return false;
+        AutoGunOperator current = getRestConversationPartner();
+        AutoGunOperator other = partner.getRestConversationPartner();
+        if ((current != null && current != partner) || (other != null && other != this)) return false;
+        this.restConversationPartner = partner;
+        this.restConversationUntil = until;
+        partner.restConversationPartner = this;
+        partner.restConversationUntil = until;
+        setSittingAtRest(false);
+        partner.setSittingAtRest(false);
+        return true;
+    }
+
+    private void endRestConversation() {
+        AutoGunOperator partner = this.restConversationPartner;
+        this.restConversationPartner = null;
+        if (partner != null && partner.restConversationPartner == this) partner.restConversationPartner = null;
     }
 
     public ItemStack getRestFood() { return this.entityData.get(REST_FOOD); }
@@ -556,6 +607,7 @@ implements IGunOperator {
         tag.putBoolean("slim", NPCTemplate.DEFAULT_SKIN.slim());
         builder.define(SYNCED_SKIN, tag);
         builder.define(RESTING, false);
+        builder.define(SITTING_AT_REST, false);
     }
 
     public ResourceLocation getPlayerSkin() {
