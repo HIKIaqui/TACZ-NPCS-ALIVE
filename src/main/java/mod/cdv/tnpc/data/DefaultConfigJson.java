@@ -457,8 +457,8 @@ public final class DefaultConfigJson {
             "pickupRetryTicks": 100,
             "reputationPricePercent": {
               "villainized": 100,
-              "hostile": 50,
-              "hated": 25,
+              "hostile": 75,
+              "hated": 50,
               "neutral": 0,
               "friendly": -5,
               "allied": -10,
