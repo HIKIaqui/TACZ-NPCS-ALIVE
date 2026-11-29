@@ -4,6 +4,7 @@ import mod.cdv.tnpc.entity.AutoGunOperator;
 import mod.cdv.tnpc.dialogue.NpcConversations;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
@@ -67,17 +68,23 @@ public final class CompanionCombat {
     }
     public static boolean permits(AutoGunOperator npc,LivingEntity target) {
         if(npc.level().isClientSide)return true; // Damage memory and combat authority live on the server.
-        if(!Companions.active(npc))return true;
+        UUID owner = Companions.owner(npc);
+        if(owner == null)return true;
         if(!target.isAlive() || target.isRemoved() || target.level()!=npc.level())return false;
         if(mod.cdv.tnpc.entity.ai.FriendlyFire.sameGroup(npc,target))return false;
         if(NpcConversations.holdingCompanionCombat(npc) || catchingUp(npc) || farFromLeader(npc))return false;
         if(!defensive(npc))return true;
         if(npc.isAlliedTo(target))return false;
-        var memory=attackers.get(Companions.owner(npc));
+        if (target instanceof Mob enemy) {
+            LivingEntity pursued = enemy.getTarget();
+            if (pursued == npc || (pursued instanceof ServerPlayer player && owner.equals(player.getUUID())
+                && player.isAlive() && player.level() == npc.level())) return true;
+        }
+        var memory=attackers.get(owner);
         long now=npc.level().getGameTime();
         var selected=support.get(npc.getUUID());
         return (memory!=null && memory.getOrDefault(target.getUUID(),Long.MIN_VALUE)>now)
-            || (selected!=null && selected.owner().equals(Companions.owner(npc))
+            || (selected!=null && selected.owner().equals(owner)
                 && selected.target().equals(target.getUUID()) && selected.until()>now);
     }
     public static boolean acquires(AutoGunOperator npc,LivingEntity target) {
