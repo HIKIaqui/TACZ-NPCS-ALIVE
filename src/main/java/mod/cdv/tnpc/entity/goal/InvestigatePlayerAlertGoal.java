@@ -1,6 +1,8 @@
 package mod.cdv.tnpc.entity.goal;
 
 import java.util.EnumSet;
+import mod.cdv.tnpc.data.NpcBehaviorConfig;
+import mod.cdv.tnpc.data.NpcBehaviorConfig.SearchSettings;
 import mod.cdv.tnpc.entity.AutoGunOperator;
 import mod.cdv.tnpc.entity.ai.PlayerAlertMemory.Focus;
 import net.minecraft.core.BlockPos;
@@ -10,14 +12,8 @@ import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
-/** Looks toward damage reports and searches around a lost player's last visible position. */
+/** Looks toward damage reports and searches around the last visible position. */
 public final class InvestigatePlayerAlertGoal extends Goal {
-    private static final int SEARCH_TICKS = 200;
-    private static final int SEARCH_RADIUS = 6;
-    private static final int LOOK_TICKS_PER_DIRECTION = 6;
-    private static final double SEARCH_SPEED = 1.35;
-    private static final int SWEEP_TICKS = LOOK_TICKS_PER_DIRECTION * 4;
-
     private final AutoGunOperator npc;
     private Focus activeFocus;
     private Focus finishedFocus;
@@ -50,6 +46,7 @@ public final class InvestigatePlayerAlertGoal extends Goal {
         Focus current = focus();
         if (current == null) return;
 
+        var search = NpcBehaviorConfig.combatAwarenessFor(npc.getTemplateId()).search();
         Vec3 anchor = current.destination();
         if (current != activeFocus) {
             npc.getNavigation().stop();
@@ -58,7 +55,7 @@ public final class InvestigatePlayerAlertGoal extends Goal {
             roaming = false;
             if (anchor != null && !npc.blockPosition().equals(BlockPos.containing(anchor))
                 && npc.level().hasChunkAt(BlockPos.containing(anchor))) {
-                npc.getNavigation().moveTo(anchor.x, anchor.y, anchor.z, SEARCH_SPEED);
+                npc.getNavigation().moveTo(anchor.x, anchor.y, anchor.z, search.speed());
             }
         }
 
@@ -73,8 +70,8 @@ public final class InvestigatePlayerAlertGoal extends Goal {
                 lookAt(current.lookAt());
                 return;
             }
-            searchEndsAt = now + SEARCH_TICKS;
-            npc.becomeAlertFor(SEARCH_TICKS);
+            searchEndsAt = now + search.durationTicks();
+            npc.becomeAlertFor(search.durationTicks());
             startSweep(now);
         }
 
@@ -95,8 +92,8 @@ public final class InvestigatePlayerAlertGoal extends Goal {
         }
 
         long sweptTicks = now - sweepStartedAt;
-        if (sweptTicks >= SWEEP_TICKS) {
-            if (tryRoam(anchor)) {
+        if (sweptTicks >= (long) search.lookTicksPerDirection() * 4) {
+            if (tryRoam(anchor, search)) {
                 roaming = true;
                 return;
             }
@@ -104,7 +101,7 @@ public final class InvestigatePlayerAlertGoal extends Goal {
             sweptTicks = 0;
         }
 
-        float yaw = sweepHeading + 90.0F * (sweptTicks / LOOK_TICKS_PER_DIRECTION);
+        float yaw = sweepHeading + 90.0F * (sweptTicks / search.lookTicksPerDirection());
         Vec3 direction = Vec3.directionFromRotation(0.0F, yaw);
         lookAt(npc.getEyePosition().add(direction.scale(4.0)));
     }
@@ -115,13 +112,15 @@ public final class InvestigatePlayerAlertGoal extends Goal {
         sweepHeading = npc.getYHeadRot();
     }
 
-    private boolean tryRoam(Vec3 anchor) {
-        if (!withinSearchRadius(anchor, npc.position())) return false;
+    private boolean tryRoam(Vec3 anchor, SearchSettings search) {
+        int radius = search.radius();
+        if (radius == 0 || !withinSearchRadius(anchor, npc.position(), radius)) return false;
+        double minimumStepSqr = Math.min(4.0, radius * radius);
 
-        Vec3 destination = LandRandomPos.getPos(npc, SEARCH_RADIUS, 2, position -> {
+        Vec3 destination = LandRandomPos.getPos(npc, radius, 2, position -> {
             Vec3 candidate = Vec3.atBottomCenterOf(position);
             double stepSqr = candidate.distanceToSqr(npc.position());
-            return npc.level().hasChunkAt(position) && withinSearchRadius(anchor, candidate) && stepSqr >= 4
+            return npc.level().hasChunkAt(position) && withinSearchRadius(anchor, candidate, radius) && stepSqr >= minimumStepSqr
                 ? -Math.abs(stepSqr - 16) : Double.NEGATIVE_INFINITY;
         });
         if (destination == null) return false;
@@ -129,13 +128,13 @@ public final class InvestigatePlayerAlertGoal extends Goal {
         Path path = npc.getNavigation().createPath(BlockPos.containing(destination), 0);
         if (path == null || !path.canReach()) return false;
         for (int i = 0; i < path.getNodeCount(); i++) {
-            if (!withinSearchRadius(anchor, Vec3.atBottomCenterOf(path.getNode(i).asBlockPos()))) return false;
+            if (!withinSearchRadius(anchor, Vec3.atBottomCenterOf(path.getNode(i).asBlockPos()), radius)) return false;
         }
-        return npc.getNavigation().moveTo(path, SEARCH_SPEED);
+        return npc.getNavigation().moveTo(path, search.speed());
     }
 
-    private static boolean withinSearchRadius(Vec3 anchor, Vec3 position) {
-        return anchor.distanceToSqr(position) <= SEARCH_RADIUS * SEARCH_RADIUS;
+    private static boolean withinSearchRadius(Vec3 anchor, Vec3 position, int radius) {
+        return anchor.distanceToSqr(position) <= radius * radius;
     }
 
     private void lookAt(Vec3 point) {

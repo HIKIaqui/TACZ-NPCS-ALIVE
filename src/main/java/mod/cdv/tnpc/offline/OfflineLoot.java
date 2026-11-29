@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
 import mod.cdv.tnpc.entity.AutoGunOperator;
+import mod.cdv.tnpc.data.DefaultConfigJson;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
@@ -43,12 +44,7 @@ public final class OfflineLoot {
         Files.createDirectories(directory);
         for (String name : fresh ? List.of("default.json", "desert.json", "snowy.json") : List.of("default.json")) {
             Path file = directory.resolve(name);
-            if (Files.notExists(file)) {
-                try (var stream = OfflineLoot.class.getResourceAsStream("/npc_examples/config/tacznpc_loot/" + name)) {
-                    if (stream == null) throw new IOException("Missing packaged biome loot list: " + name);
-                    Files.copy(stream, file);
-                }
-            }
+            if (Files.notExists(file)) Files.writeString(file, DefaultConfigJson.LOOT_BY_FILE.get(name));
         }
         Map<ResourceLocation, Table> biomes = new LinkedHashMap<>();
         Table fallback = null;

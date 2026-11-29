@@ -1,6 +1,7 @@
 package mod.cdv.tnpc.entity.goal;
 
 import java.util.ArrayList;
+import mod.cdv.tnpc.data.NpcBehaviorConfig;
 import mod.cdv.tnpc.entity.AutoGunOperator;
 import mod.cdv.tnpc.entity.ai.PlayerTargetVision;
 import mod.cdv.tnpc.reputation.FactionExposure;
@@ -22,11 +23,14 @@ public final class PerceptionTargetGoal extends NearestAttackableTargetGoal<Livi
     @Override protected void findTarget() {
         double range = npc.getDetectionRange();
         targetConditions.range(range);
-        // Keep the vanilla search area for mobs. The player cone can see above and below it.
+        // Followers share the existing mob query. Players can be seen above and below that search area.
         var candidates = new ArrayList<>(npc.level().getEntitiesOfClass(
-            LivingEntity.class, getTargetSearchArea(range), entity -> !(entity instanceof Player)));
+            LivingEntity.class, getTargetSearchArea(range), entity -> !(entity instanceof Player)
+                && (!PlayerTargetVision.usesVisualTracking(npc, entity)
+                    || PlayerTargetVision.isInRangeAndCone(npc, entity, range))));
         var memory = npc.getPlayerAlert();
         var clue = npc.getTemplate() != null ? memory.unidentifiedAggression(npc.level().getGameTime()) : null;
+        double suspicionRadiusSqr = NpcBehaviorConfig.combatAwarenessFor(npc.getTemplateId()).vision().suspicionRadiusSqr();
         ServerPlayer suspect = null;
         double closest = Double.POSITIVE_INFINITY;
         for (Player player : npc.level().players()) {
@@ -35,7 +39,7 @@ public final class PerceptionTargetGoal extends NearestAttackableTargetGoal<Livi
             if (clue == null || !(player instanceof ServerPlayer serverPlayer) || serverPlayer.isCreative()) continue;
 
             double distance = player.distanceToSqr(clue.lookAt());
-            if (distance <= FactionExposure.IDENTIFICATION_RADIUS_SQR && distance < closest
+            if (distance <= suspicionRadiusSqr && distance < closest
                 && npc.getSensing().hasLineOfSight(player)) {
                 suspect = serverPlayer;
                 closest = distance;

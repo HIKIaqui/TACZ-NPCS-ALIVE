@@ -8,7 +8,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec3;
 
-/** Sends a player's damage location when a living NPC finishes its warning. */
+/** Shares damage locations and sightings when a living NPC finishes its warning. */
 public final class PlayerCombatAlerts {
     private PlayerCombatAlerts() {}
 
@@ -20,23 +20,25 @@ public final class PlayerCombatAlerts {
 
         if (startNotice) {
             AutoGunOperator nearest = nearestAlly(npc);
-            if (nearest != null) memory.schedule(notice, now, npc.distanceTo(nearest));
+            if (nearest != null) memory.schedule(notice, now, delayTicks(npc, nearest));
         }
     }
 
     public static void reportSighting(AutoGunOperator npc, Notice notice) {
+        if (!NpcBehaviorConfig.combatAwarenessFor(npc.getTemplateId()).allyAlert().reportReacquisition()) return;
         var memory = npc.getPlayerAlert();
         if (memory.updatePendingNotice(notice)) return;
 
         AutoGunOperator nearest = nearestAlly(npc);
-        if (nearest != null) memory.schedule(notice, notice.observedAt(), npc.distanceTo(nearest));
+        if (nearest != null) memory.schedule(notice, notice.observedAt(), delayTicks(npc, nearest));
     }
 
     public static void transferOnHitKill(AutoGunOperator victim, Notice notice) {
+        if (!NpcBehaviorConfig.combatAwarenessFor(victim.getTemplateId()).allyAlert().transferOnHitKill()) return;
         AutoGunOperator nearest = nearestAlly(victim);
         if (nearest == null) return;
         long now = nearest.level().getGameTime();
-        nearest.getPlayerAlert().schedule(notice, notice.observedAt(), victim.distanceTo(nearest));
+        nearest.getPlayerAlert().schedule(notice, notice.observedAt(), delayTicks(victim, nearest));
         receive(nearest, notice, now);
     }
 
@@ -54,6 +56,11 @@ public final class PlayerCombatAlerts {
 
     public static boolean hasWitness(AutoGunOperator victim, ServerPlayer player, Vec3 origin) {
         return nearbyAllies(victim).stream().anyMatch(ally -> FactionExposure.canIdentifyAt(ally, player, origin));
+    }
+
+    private static long delayTicks(AutoGunOperator source, AutoGunOperator ally) {
+        double ticksPerBlock = NpcBehaviorConfig.combatAwarenessFor(source.getTemplateId()).allyAlert().secondsPerBlock() * 20.0;
+        return (long) Math.ceil(source.distanceTo(ally) * ticksPerBlock);
     }
 
     private static int duration(AutoGunOperator npc) {

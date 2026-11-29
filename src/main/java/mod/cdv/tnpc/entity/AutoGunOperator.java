@@ -97,7 +97,7 @@ implements IGunOperator {
     private final mod.cdv.tnpc.entity.ai.DamageEscapeMemory damageEscape = new mod.cdv.tnpc.entity.ai.DamageEscapeMemory();
     private final mod.cdv.tnpc.entity.ai.NpcAwareness awareness = new mod.cdv.tnpc.entity.ai.NpcAwareness();
     private final PlayerAlertMemory playerAlert = new PlayerAlertMemory();
-    private java.util.UUID lostPlayerId;
+    private java.util.UUID lostVisualTargetId;
     private String templateId = "default";
     private boolean templateInitialized;
     private NPCTemplate template;
@@ -295,15 +295,16 @@ implements IGunOperator {
         // Use the actual target: NeoForge can replace/cancel the requested target.
         if (!this.level().isClientSide && this.awareness != null && this.getTarget() != null && this.getTarget() != before) {
             this.becomeAlert();
-            if (this.getTarget() instanceof Player player) {
+            LivingEntity tracked = this.getTarget();
+            if (PlayerTargetVision.usesVisualTracking(this, tracked)) {
                 long now = this.level().getGameTime();
-                boolean reacquired = player.getUUID().equals(this.lostPlayerId)
+                boolean reacquired = tracked.getUUID().equals(this.lostVisualTargetId)
                     && this.playerAlert.focus(now) != null;
-                this.lostPlayerId = null;
-                this.rememberPlayerSighting(player, now);
+                this.lostVisualTargetId = null;
+                this.rememberTargetSighting(tracked, now);
                 if (reacquired) {
                     PlayerCombatAlerts.reportSighting(this,
-                        new PlayerAlertMemory.Notice(player.getEyePosition(), now, player.position()));
+                        new PlayerAlertMemory.Notice(tracked.getEyePosition(), now, tracked.position()));
                 }
             }
         }
@@ -336,7 +337,8 @@ implements IGunOperator {
         float amount = damage.getNewDamage();
         var source = damage.getSource();
         if (this.level().isClientSide || !(source.getEntity() instanceof Player player) || amount <= 0) return;
-        if (!this.isAlive() || amount > 5.0F
+        var retaliation = mod.cdv.tnpc.data.NpcBehaviorConfig.combatAwarenessFor(this.templateId).minorRetaliation();
+        if (!this.isAlive() || !retaliation.enabled() || amount > retaliation.maxDamage()
             || (player instanceof ServerPlayer serverPlayer && NpcKillReputation.hasRecentKill(serverPlayer, getFactionId()))) {
             this.minorRetaliation.cancel(player);
             return;
@@ -348,7 +350,7 @@ implements IGunOperator {
         var origin = DamageEscapeEvents.damageOrigin(source, player);
         var notice = new PlayerAlertMemory.Notice(origin, this.level().getGameTime(), null, getFactionId());
         var look = source.getDirectEntity() == player ? player.getEyePosition() : origin;
-        this.minorRetaliation.remember(player, notice, look, amount);
+        this.minorRetaliation.remember(player, notice, look, amount, retaliation);
     }
 
     @Override
@@ -468,23 +470,24 @@ implements IGunOperator {
         return mod.cdv.tnpc.data.NpcBehaviorConfig.perceptionFor(this.templateId).alertDurationTicks();
     }
 
-    private void rememberPlayerSighting(Player player, long now) {
-        this.playerAlert.sawPlayer(player.position(), player.getEyePosition(), now, playerAlertDuration());
+    private void rememberTargetSighting(LivingEntity target, long now) {
+        this.playerAlert.sawPlayer(target.position(), target.getEyePosition(), now, playerAlertDuration());
     }
 
-    private void updatePlayerSighting(long now) {
-        if (!(this.getTarget() instanceof Player player)) return;
-        if (player.level() == this.level() && player.isAlive() && !player.isSpectator() && this.hasLineOfSight(player)) {
-            this.rememberPlayerSighting(player, now);
+    private void updateVisualTarget(long now) {
+        LivingEntity target = this.getTarget();
+        if (!PlayerTargetVision.usesVisualTracking(this, target)) return;
+        if (PlayerTargetVision.valid(this, target) && this.hasLineOfSight(target)) {
+            this.rememberTargetSighting(target, now);
             return;
         }
 
-        // Run before goal selection so movement never uses the live position of a hidden player.
+        // Run before goal selection so movement never uses the live position of a hidden target.
         this.setTarget(null);
         if (this.getTarget() == null) {
             this.getNavigation().stop();
             this.playerAlert.lostPlayer(now, playerAlertDuration());
-            this.lostPlayerId = player.getUUID();
+            this.lostVisualTargetId = target.getUUID();
             this.becomeAlert();
         }
     }
@@ -497,7 +500,7 @@ implements IGunOperator {
         if (!this.level().isClientSide && this.isAlive()) {
             long now = this.level().getGameTime();
             this.minorRetaliation.expireUnseenHits(now);
-            this.updatePlayerSighting(now);
+            this.updateVisualTarget(now);
             PlayerCombatAlerts.tick(this, now);
             if (this.getTarget() != null || this.isOnFire()) this.becomeAlert();
         }

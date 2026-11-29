@@ -3,6 +3,8 @@ package mod.cdv.tnpc.entity.goal;
 import java.util.ArrayDeque;
 import java.util.EnumSet;
 import mod.cdv.tnpc.companion.CompanionCombat;
+import mod.cdv.tnpc.data.NpcBehaviorConfig;
+import mod.cdv.tnpc.data.NpcBehaviorConfig.MinorRetaliationSettings;
 import mod.cdv.tnpc.entity.AutoGunOperator;
 import mod.cdv.tnpc.entity.DamageEscapeEvents;
 import mod.cdv.tnpc.entity.ai.PlayerAlertMemory.Notice;
@@ -15,9 +17,6 @@ import net.minecraft.world.phys.Vec3;
 
 /** Handles one or two local melee attacks without assigning a combat target. */
 public final class MinorRetaliationGoal extends Goal {
-    private static final int LOCATE_TICKS = 100;
-    private static final int RETALIATE_TICKS = 100;
-    private static final int SWING_INTERVAL = 12;
     private static final int REPATH_INTERVAL = 10;
 
     private record Hit(Player attacker, Notice notice, Vec3 lookAt, int swings, boolean tolerated) {}
@@ -36,12 +35,15 @@ public final class MinorRetaliationGoal extends Goal {
         setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
     }
 
-    public void remember(Player attacker, Notice notice, Vec3 lookAt, float damage) {
-        pending.addLast(new Hit(attacker, notice, lookAt, damage <= 2.5F ? 1 : 2, npc.isAlliedTo(attacker)));
+    public void remember(Player attacker, Notice notice, Vec3 lookAt, float damage, MinorRetaliationSettings settings) {
+        pending.addLast(new Hit(attacker, notice, lookAt, damage <= settings.oneSwingMaxDamage() ? 1 : 2, npc.isAlliedTo(attacker)));
     }
 
     public void expireUnseenHits(long now) {
-        while (!pending.isEmpty() && now - pending.getFirst().notice().observedAt() > LOCATE_TICKS) {
+        if (pending.isEmpty()) return;
+        var settings = NpcBehaviorConfig.combatAwarenessFor(npc.getTemplateId()).minorRetaliation();
+        while (!pending.isEmpty()
+            && (!settings.enabled() || now - pending.getFirst().notice().observedAt() > settings.locateTicks())) {
             Hit hit = pending.removeFirst();
             if (npc.getTarget() != hit.attacker()) {
                 Player attacker = hit.attacker();
@@ -70,12 +72,17 @@ public final class MinorRetaliationGoal extends Goal {
 
     @Override public void tick() {
         if (!canUse()) return;
+        var settings = NpcBehaviorConfig.combatAwarenessFor(npc.getTemplateId()).minorRetaliation();
+        if (!settings.enabled()) {
+            finish();
+            return;
+        }
         long now = npc.level().getGameTime();
         if (found == null) {
             Hit hit = pending.getFirst();
-            if (now - hit.notice().observedAt() > LOCATE_TICKS) return;
+            if (now - hit.notice().observedAt() > settings.locateTicks()) return;
             Player player = hit.attacker();
-            if (!npc.canAttack(player) || !PlayerTargetVision.canAcquire(npc, player)) {
+            if (!npc.canAttack(player) || !PlayerTargetVision.canSee(npc, player, npc.getDetectionRange())) {
                 npc.getLookControl().setLookAt(hit.lookAt());
                 return;
             }
@@ -83,7 +90,7 @@ public final class MinorRetaliationGoal extends Goal {
             found = pending.removeFirst();
             swings = found.swings();
             lastSeen = player.position();
-            endsAt = now + RETALIATE_TICKS;
+            endsAt = now + settings.attemptTicks();
             nextSwing = now;
             nextPath = now;
         }
@@ -101,7 +108,7 @@ public final class MinorRetaliationGoal extends Goal {
                 npc.getNavigation().stop();
                 if (now >= nextSwing) {
                     npc.performMinorRetaliation(player);
-                    nextSwing = now + SWING_INTERVAL;
+                    nextSwing = now + settings.swingIntervalTicks();
                     if (--swings == 0) finish();
                 }
                 return;

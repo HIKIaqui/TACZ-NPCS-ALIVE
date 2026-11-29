@@ -3,6 +3,7 @@ package mod.cdv.tnpc.entity.goal;
 import java.util.EnumSet;
 import javax.annotation.Nullable;
 import mod.cdv.tnpc.entity.AutoGunOperator;
+import mod.cdv.tnpc.entity.ai.PlayerTargetVision;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.target.TargetGoal;
@@ -39,8 +40,8 @@ public class AlertAlliesGoal extends TargetGoal {
         for (LivingEntity ally : this.op.level().getNearbyEntities(LivingEntity.class, this.allyConditions, this.op, area)) {
             if (ally == this.op || !this.op.isAlliedTo(ally)) continue;
             LivingEntity attacker = ally.getLastHurtByMob();
-            // Player damage uses the delayed positional notice instead.
-            if (attacker instanceof Player) continue;
+            // Stealth targets use the delayed positional notice.
+            if (attacker instanceof Player || PlayerTargetVision.usesVisualTracking(this.op, attacker)) continue;
             if (ally instanceof AutoGunOperator victim && attacker != null && victim.isAlliedTo(attacker)) continue;
             int damageAge = ally.tickCount - ally.getLastHurtByMobTimestamp();
             if (damageAge < 0 || damageAge > DAMAGE_MEMORY_TICKS || attacker == this.op

@@ -1,6 +1,7 @@
 import com.google.gson.*;
 import java.nio.file.*;
 import java.util.*;
+import mod.cdv.tnpc.data.DefaultConfigJson;
 import mod.cdv.tnpc.dialogue.DialogueProfiles;
 import net.aviel.dialogue.npc.dialogue.*;
 
@@ -10,9 +11,9 @@ public class DialogueConfigSmokeTest {
         Path directory = Files.createTempDirectory("tnpc-dialogue-validation-");
         Path profiles = Files.createDirectory(directory.resolve("tacznpc_dialogues"));
         Path config = directory.resolve("tacznpc_dialogue.json");
-        for (String file : List.of("generic.json", "example_faction.json"))
-            Files.copy(Path.of("src/main/resources/dialogue_defaults", file), profiles.resolve(file));
-        Files.copy(Path.of("src/main/resources/dialogue_defaults/tacznpc_dialogue.json"), config);
+        Files.writeString(profiles.resolve("generic.json"), DefaultConfigJson.DIALOGUE_GENERIC);
+        Files.writeString(profiles.resolve("example_faction.json"), DefaultConfigJson.DIALOGUE_EXAMPLE_FACTION);
+        Files.writeString(config, DefaultConfigJson.DIALOGUE);
         var defaults = DialogueProfiles.read(config);
         check(defaults.select(c -> true, c -> true).equals("tacznpcs:conversation/generic"), "Generic available by default");
         JsonObject root = JsonParser.parseString(Files.readString(config)).getAsJsonObject();

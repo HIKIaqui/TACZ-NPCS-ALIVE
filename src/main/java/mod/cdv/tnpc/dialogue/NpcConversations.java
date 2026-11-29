@@ -6,6 +6,7 @@ import java.nio.file.*;
 import java.util.*;
 import mod.cdv.tnpc.entity.AutoGunOperator;
 import mod.cdv.tnpc.network.ConversationClosePacket;
+import mod.cdv.tnpc.data.DefaultConfigJson;
 import net.aviel.dialogue.api.AdmDialogueApi;
 import net.aviel.dialogue.api.event.*;
 import net.aviel.dialogue.npc.*;
@@ -51,11 +52,11 @@ public final class NpcConversations {
         Path configPath = server.getServerDirectory().resolve("config/tacznpc_dialogue.json");
         try {
             Files.createDirectories(configPath.getParent());
-            installDefault(configPath, "tacznpc_dialogue.json");
+            installDefault(configPath, DefaultConfigJson.DIALOGUE);
             Path profiles = configPath.resolveSibling("tacznpc_dialogues");
             Files.createDirectories(profiles);
-            installDefault(profiles.resolve("generic.json"), "generic.json");
-            installDefault(profiles.resolve("example_faction.json"), "example_faction.json");
+            installDefault(profiles.resolve("generic.json"), DefaultConfigJson.DIALOGUE_GENERIC);
+            installDefault(profiles.resolve("example_faction.json"), DefaultConfigJson.DIALOGUE_EXAMPLE_FACTION);
             DialogueProfiles.Snapshot candidate = DialogueProfiles.read(configPath);
             DialogueReplies.Settings candidateReplies = DialogueReplies.read(configPath.resolveSibling("tacznpc_dialogue_replies.json"));
             ReputationGreetings.Settings candidateGreetings = ReputationGreetings.read(configPath.resolveSibling("tacznpc_greetings.json"));
@@ -79,12 +80,8 @@ public final class NpcConversations {
             return false;
         }
     }
-    private static void installDefault(Path path, String resource) throws IOException {
-        if (Files.exists(path)) return;
-        try (InputStream stream = NpcConversations.class.getResourceAsStream("/dialogue_defaults/" + resource)) {
-            if (stream == null) throw new IOException("Missing bundled dialogue: " + resource);
-            Files.copy(stream, path);
-        }
+    private static void installDefault(Path path, String json) throws IOException {
+        if (Files.notExists(path)) Files.writeString(path, json);
     }
 
     public static InteractionResult interact(AutoGunOperator npc, ServerPlayer player) {

@@ -3,22 +3,13 @@ package mod.cdv.tnpc.travel;
 import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
 import java.nio.file.Files;
+import mod.cdv.tnpc.data.DefaultConfigJson;
 import net.minecraft.server.MinecraftServer;
 
 public final class TravelConfig {
     public record Settings(boolean enabled, double blocksPerPoint, int playerExclusionRadius,
                            int intervalTicks, int recordsPerPass, int sitesPerRecord, int arrivalCooldownTicks) {}
-    public static final String DEFAULT_JSON = """
-        {
-          "enabled": false,
-          "blocksPerPoint": 32.0,
-          "playerExclusionRadius": 64,
-          "intervalTicks": 20,
-          "recordsPerPass": 4,
-          "sitesPerRecord": 8,
-          "arrivalCooldownTicks": 1200
-        }
-        """;
+    public static final String DEFAULT_JSON = DefaultConfigJson.TRAVEL;
     private static Settings current = parse(DEFAULT_JSON);
     public static Settings settings() { return current; }
     public static boolean load(MinecraftServer server) {

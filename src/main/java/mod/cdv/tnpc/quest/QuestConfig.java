@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
+import mod.cdv.tnpc.data.DefaultConfigJson;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
@@ -44,12 +45,12 @@ public final class QuestConfig {
         try {
             Files.createDirectories(config);
             Path master = config.resolve("tacznpc_quests.json"), directory = config.resolve("tacznpc_quests");
-            if (Files.notExists(master)) copyExample("config/tacznpc_quests.json", master);
+            if (Files.notExists(master)) Files.writeString(master, DefaultConfigJson.QUESTS);
             // An existing empty directory intentionally disables the default quest catalogue.
             if (Files.notExists(directory)) {
                 Files.createDirectories(directory);
-                for (String name : List.of("find_plains", "visit_village", "visit_meeting_point"))
-                    copyExample("config/tacznpc_quests/" + name + ".json", directory.resolve(name + ".json"));
+                for (var entry : DefaultConfigJson.QUEST_DEFINITIONS.entrySet())
+                    Files.writeString(directory.resolve(entry.getKey()), entry.getValue());
             }
             Settings candidate = read(master, directory);
             validateRegistries(candidate, server.registryAccess());
@@ -59,12 +60,6 @@ public final class QuestConfig {
         } catch (Exception e) {
             LogUtils.getLogger().error("Could not load NPC quests; keeping previous quest settings", e);
             return false;
-        }
-    }
-    private static void copyExample(String resource, Path destination) throws IOException {
-        try (var input = QuestConfig.class.getResourceAsStream("/npc_examples/" + resource)) {
-            if (input == null) throw new IOException("Missing quest example " + resource);
-            Files.copy(input, destination);
         }
     }
     public static Settings read(Path master, Path directory) throws IOException {

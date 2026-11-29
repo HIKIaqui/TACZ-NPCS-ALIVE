@@ -4,15 +4,14 @@ import com.google.gson.*;
 import java.nio.file.*;
 import java.io.IOException;
 import java.util.*;
+import mod.cdv.tnpc.data.DefaultConfigJson;
 
 public final class RequestConfig {
     public record Profile(boolean enabled,int personalReward,int factionReward,int cooldownTicks,int minimumReputation,java.math.BigDecimal currencyRewardMultiplier) {}
     public record Settings(Profile defaults,Map<String,Profile> loadouts) {
         public Profile forLoadout(String id) { return loadouts.getOrDefault(id,defaults); }
     }
-    public static final String DEFAULT_JSON="""
-        {"defaults":{"enabled":true,"personalReward":5,"factionReward":0,"cooldownTicks":24000,"minimumReputation":-49,"currencyRewardMultiplier":1.5},"loadouts":{}}
-        """;
+    public static final String DEFAULT_JSON = DefaultConfigJson.REQUESTS;
     public static final Settings DEFAULT=parse(DEFAULT_JSON);
     public static Settings read(Path file) throws IOException {
         if(Files.notExists(file)) Files.writeString(file,DEFAULT_JSON);

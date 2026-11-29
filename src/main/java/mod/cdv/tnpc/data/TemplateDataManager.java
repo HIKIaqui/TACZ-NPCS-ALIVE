@@ -51,86 +51,9 @@ public final class TemplateDataManager {
     public static final HashMap<String, NPCTemplate> TEMPLATES = new HashMap();
     public static final HashMap<String, Set<EntityType<?>>> FACTIONS = new HashMap();
     public static final HashMap<String, ArrayList<StructureTemplate>> STRUCTURES = new HashMap();
-    public static final String DEFAULT_FACTIONS = "{\n    \"players\": [\"minecraft:player\"],\n    \"villagers\": [\"minecraft:villager\", \"minecraft:wandering_trader\", \"minecraft:iron_golem\"],\n    \"illagers\": [\"minecraft:pillager\", \"minecraft:evoker\", \"minecraft:vindicator\", \"minecraft:illusioner\", \"minecraft:ravager\", \"minecraft:vex\"]\n}\n";
-    public static final String DEFAULT_LOADOUTS = """
-{
-  "illagers": {
-    "equipment": {
-      "table": "tacznpcs:npc/illager",
-      "dropChances": {
-        "mainhand": 1,
-        "head": 0.2,
-        "chest": 0.2,
-        "legs": 0.2,
-        "feet": 0.2
-      }
-    },
-    "skin": [
-      {
-        "id": "tacznpcs:entity/illager1.png"
-      },
-      {
-        "id": "tacznpcs:entity/illager1.png"
-      },
-      {
-        "id": "tacznpcs:entity/illager1.png"
-      },
-      {
-        "id": "tacznpcs:entity/illager2.png"
-      }
-    ],
-    "faction": "illagers",
-    "relations": {
-      "illagers": 50,
-      "monster": 50,
-      "villagers": -100
-    }
-  },
-  "villagers": {
-    "equipment": {
-      "table": "tacznpcs:npc/villager",
-      "dropChances": {
-        "mainhand": 1,
-        "head": 0.2,
-        "chest": 0.2,
-        "legs": 0.2,
-        "feet": 0.2
-      }
-    },
-    "skin": [
-      {
-        "id": "tacznpcs:entity/villager2.png"
-      },
-      {
-        "id": "tacznpcs:entity/villager2.png"
-      },
-      {
-        "id": "tacznpcs:entity/villager2.png"
-      },
-      {
-        "id": "tacznpcs:entity/villager1.png"
-      }
-    ],
-    "faction": "villagers",
-    "relations": {
-      "villagers": 50,
-      "illagers": -100,
-      "monster": -100
-    }
-  },
-  "default": {
-    "primary": "%tacz:glock_17",
-    "skin": {
-      "id": "tacznpcs:entity/default.png"
-    },
-    "faction": "default",
-    "relations": {
-      "monster": -100
-    }
-  }
-}
-        """;
-    public static final String DEFAULT_STRUCTURES = "{\n \"minecraft:pillager_outpost\": [\n   {\n     \"entities\": [\n       \"minecraft:pillager\"\n     ],\n     \"loadout\": \"illagers\",\n     \"chance\": 0.25\n   }\n ],\n \"minecraft:mansion\": [\n   {\n     \"entities\": [\n       \"minecraft:pillager\",\n       \"minecraft:vindicator\"\n     ],\n     \"loadout\": \"illagers\",\n     \"chance\": 0.25\n   }\n ],\n \"minecraft:village_plains\": [\n   {\n     \"entities\": [\n       \"minecraft:villager\"\n     ],\n     \"loadout\": \"villagers\",\n     \"chance\": 0.05\n   },\n   {\n     \"entities\": [\n       \"minecraft:iron_golem\"\n     ],\n     \"loadout\": \"villagers\",\n     \"chance\": 0.5\n   }\n ],\n \"minecraft:village_taiga\": [\n   {\n     \"entities\": [\n       \"minecraft:villager\"\n     ],\n     \"loadout\": \"villagers\",\n     \"chance\": 0.05\n   },\n   {\n     \"entities\": [\n       \"minecraft:iron_golem\"\n     ],\n     \"loadout\": \"villagers\",\n     \"chance\": 0.5\n   }\n ],\n \"minecraft:village_savanna\": [\n   {\n     \"entities\": [\n       \"minecraft:villager\"\n     ],\n     \"loadout\": \"villagers\",\n     \"chance\": 0.05\n   },\n   {\n     \"entities\": [\n       \"minecraft:iron_golem\"\n     ],\n     \"loadout\": \"villagers\",\n     \"chance\": 0.5\n   }\n ],\n \"minecraft:village_desert\": [\n   {\n     \"entities\": [\n       \"minecraft:villager\"\n     ],\n     \"loadout\": \"villagers\",\n     \"chance\": 0.05\n   },\n   {\n     \"entities\": [\n       \"minecraft:iron_golem\"\n     ],\n     \"loadout\": \"villagers\",\n     \"chance\": 0.5\n   }\n ]\n}\n";
+    public static final String DEFAULT_FACTIONS = DefaultConfigJson.FACTIONS;
+    public static final String DEFAULT_LOADOUTS = DefaultConfigJson.LOADOUTS;
+    public static final String DEFAULT_STRUCTURES = DefaultConfigJson.STRUCTURES;
     public static final Set<String> EMPTY = Set.of();
     public static final ItemStack[] EMPTY_ITEM = new ItemStack[0];
     public static final Set<EntityType<?>> EMPTY_ENTITY = Set.of();

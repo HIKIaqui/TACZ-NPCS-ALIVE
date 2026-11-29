@@ -27,7 +27,7 @@ Caminhos relativos à pasta `config/` real:
 | `tacznpc_loadouts.json` | Equipamento inicial, skins, nomes, aliados e inimigos. |
 | `tacznpc_factions.json` | Tipos de entidades pertencentes a cada facção. |
 | `tacznpc_structures.json` | Substituição de entidades durante geração de estruturas. |
-| `tacznpc_behavior.json` | Descanso, percepção, fuga e fogueiras. |
+| `tacznpc_behavior.json` | Descanso, percepção, furtividade, busca, revide, fuga e fogueiras. |
 | `tacznpc_offline_actions.json` | Carteira de tempo, custos, pesos e ações habilitadas. |
 | `tacznpc_loot/default.json` | Pools para biomas sem lista específica. |
 | `tacznpc_loot/*.json` | Pools associadas a um ou vários IDs de bioma. |
@@ -166,12 +166,49 @@ Os exemplos preservam as skins e tabelas originais de villagers/illagers. Campos
 `tacznpc_behavior.json` contém padrões e substituições parciais em `loadouts`:
 
 - `rest`: POIs, busca, chance, duração/cooldown, tempo de viagem, velocidade e raio social.
-- `perception`: alcance calmo, descansando e alerta, duração do alerta e aviso a aliados.
+- `perception`: alcance calmo, descansando e alerta, duração do alerta e raio de aviso a aliados.
+- `combatAwareness` controla visão, busca, avisos e revide.
 - `damageEscape`: reação ao dano, duração, raio, distância mínima, velocidade e atualização do caminho.
 - `campfire`: permissão de usar, construir e acender fogueiras; tempos, cooldown e exigência de céu aberto.
 - `campfires`: configurações mundiais de apagar com o tempo, duração, ocupação e espaçamento. Este grupo é global.
 
 `placeCampfire` offline depende de `campfire.canCreate`. A ação offline `rest` cura; o grupo `rest` do comportamento controla descanso ativo em POIs. O exemplo diferencia levemente a chance de descanso de villagers/illagers.
+
+### Furtividade e reação ao combate
+
+Cada opção em `combatAwareness` também é aceita em `loadouts.<id>.combatAwareness`. Campos omitidos no loadout usam os valores globais.
+
+| Opção | Padrão | Efeito |
+|---|---:|---|
+| `vision.players`, `vision.followers` | `true` | Exigem que o observador veja jogadores ou seguidores vinculados a um jogador antes de adquiri-los como alvo. Ao perder a linha de visão, o observador investiga o último ponto visto. Cada grupo pode optar pelo comportamento anterior. |
+| `vision.coneDegrees` | 120 | Abertura completa do cone 3D da cabeça em graus. Com 360°, a linha de visão ainda é exigida pelos grupos habilitados. |
+| `vision.suspicionRadius` | 10 | Distância máxima, em blocos, entre o jogador visível e o ponto do alerta para identificação pela facção. |
+| `search.durationTicks`, `search.radius` | 200 ticks, 6 blocos | Tempo e raio da busca após chegar ao último ponto visto. Duração zero encerra a busca ao chegar. Raio zero permite olhar ao redor parado. |
+| `search.speed`, `search.lookTicksPerDirection` | 1.35, 6 ticks | Multiplicador de movimento durante a investigação e tempo gasto olhando em cada direção. |
+| `allyAlert.secondsPerBlock` | 0.3 | Demora do aviso por bloco até o aliado mais próximo. O alcance usa `perception.allyAlertRadius`. |
+| `allyAlert.reportReacquisition`, `allyAlert.transferOnHitKill` | `true` | Avisar aliados ao reencontrar um alvo ou passar o aviso ao aliado mais próximo após uma morte de um golpe. |
+| `minorRetaliation.enabled` | `true` | Permite o revide corpo a corpo individual a um golpe leve do jogador. |
+| `minorRetaliation.maxDamage`, `minorRetaliation.oneSwingMaxDamage` | 5, 2.5 | Dano efetivo máximo para entrar no revide e para receber um golpe de volta. Acima do segundo limite, até o primeiro, o NPC tenta revidar duas vezes. |
+| `minorRetaliation.locateTicks`, `minorRetaliation.attemptTicks`, `minorRetaliation.swingIntervalTicks` | 100, 100, 12 | Prazo para ver o agressor, prazo para revidar após vê-lo e intervalo entre golpes. |
+
+Exemplo de um vigia com visão mais estreita e uma busca mais longa.
+
+```json
+{
+  "loadouts": {
+    "guard": {
+      "combatAwareness": {
+        "vision": { "coneDegrees": 85 },
+        "search": { "durationTicks": 300 }
+      }
+    }
+  }
+}
+```
+
+Em `tacznpc_reputation.json`, `exposure.durationTicks` define quanto tempo a identificação e o registro de morte recente duram na facção. `exposure.unseenKillRetentionTicks` define por quanto tempo uma morte sem testemunhas pode ser associada ao jogador. Ambos começam em 24.000 ticks. `exposure.resetOnSleep` começa em `true` e limpa esse estado ao completar o sono.
+
+Os JSONs instalados na primeira execução vêm da classe `DefaultConfigJson`. Arquivos já existentes em `config/` podem ser editados no servidor.
 
 ## Inventário e comércio
 

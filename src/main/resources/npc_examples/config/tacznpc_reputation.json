@@ -3,5 +3,10 @@
   "alliedAt": 50,
   "tradeMinimum": -49,
   "defaultFactionReputation": 0,
-  "factionDefaults": {}
+  "factionDefaults": {},
+  "exposure": {
+    "durationTicks": 24000,
+    "unseenKillRetentionTicks": 24000,
+    "resetOnSleep": true
+  }
 }

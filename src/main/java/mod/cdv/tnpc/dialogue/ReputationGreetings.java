@@ -6,6 +6,7 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.function.IntUnaryOperator;
 import mod.cdv.tnpc.reputation.ReputationConfig;
+import mod.cdv.tnpc.data.DefaultConfigJson;
 
 /** Immutable greeting alternatives; a single selected line belongs to one conversation snapshot. */
 public final class ReputationGreetings {
@@ -31,28 +32,7 @@ public final class ReputationGreetings {
                 .flatMap(m -> m.values().stream()).flatMap(List::stream).max(Comparator.comparingInt(String::length)).orElse(null);
         }
     }
-    public static final String DEFAULT_JSON = """
-        {
-          "enabled": true,
-          "defaults": {
-            "villainized": ["After everything you've done? Get out of my sight."],
-            "hostile": ["You have a lot of nerve showing up here."],
-            "hated": ["Make it quick. I'm not in the mood.", "What do you want this time?"],
-            "neutral": [],
-            "friendly": ["Good to see you again. Need something?", "Hey, glad you're still in one piece."],
-            "allied": [
-                "There you are, friend. What can I do for you?",
-                "Always good to have you around."
-            ],
-            "idolized": [
-                "For you? I'll always make time.",
-                "If anyone can get us through this, it's you."
-            ]
-          },
-          "factions": {},
-          "loadouts": {}
-        }
-        """;
+    public static final String DEFAULT_JSON = DefaultConfigJson.REPUTATION_GREETINGS;
     private ReputationGreetings() {}
     public static Settings read(Path path) throws IOException {
         if (Files.notExists(path)) Files.writeString(path,DEFAULT_JSON);

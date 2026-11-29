@@ -23,6 +23,33 @@
     "alertDurationTicks": 600,
     "allyAlertRadius": 12.0
   },
+  "combatAwareness": {
+    "vision": {
+      "players": true,
+      "followers": true,
+      "coneDegrees": 120.0,
+      "suspicionRadius": 10.0
+    },
+    "search": {
+      "durationTicks": 200,
+      "radius": 6,
+      "speed": 1.35,
+      "lookTicksPerDirection": 6
+    },
+    "allyAlert": {
+      "secondsPerBlock": 0.3,
+      "reportReacquisition": true,
+      "transferOnHitKill": true
+    },
+    "minorRetaliation": {
+      "enabled": true,
+      "maxDamage": 5.0,
+      "oneSwingMaxDamage": 2.5,
+      "locateTicks": 100,
+      "attemptTicks": 100,
+      "swingIntervalTicks": 12
+    }
+  },
   "damageEscape": {
     "enabled": true,
     "reactToAllies": true,

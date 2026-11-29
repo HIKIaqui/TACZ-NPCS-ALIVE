@@ -4,6 +4,7 @@ import com.google.gson.*;
 import com.mojang.logging.LogUtils;
 import java.nio.file.*;
 import java.util.*;
+import mod.cdv.tnpc.data.DefaultConfigJson;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.item.*;
 
@@ -37,10 +38,7 @@ public final class NpcInventoryConfig {
     public static boolean loadFile(Path file) {
         try {
             Files.createDirectories(file.getParent());
-            if(Files.notExists(file)) try(var resource=NpcInventoryConfig.class.getResourceAsStream("/npc_examples/config/tacznpc_inventory.json")) {
-                if(resource==null) throw new java.io.IOException("Missing bundled inventory defaults");
-                Files.copy(resource,file);
-            }
+            if (Files.notExists(file)) Files.writeString(file, DefaultConfigJson.INVENTORY);
             var candidate = parse(Files.readString(file));
             // On a live server reject unknown currencies before replacing the previous policy.
             if (net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer()!=null) CommerceSettings.solver(candidate.currencies());

@@ -3,8 +3,10 @@ package mod.cdv.tnpc.entity;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
+import mod.cdv.tnpc.companion.Companions;
 import mod.cdv.tnpc.data.NpcBehaviorConfig;
 import mod.cdv.tnpc.entity.ai.PlayerAlertMemory.Notice;
+import mod.cdv.tnpc.entity.ai.PlayerTargetVision;
 import mod.cdv.tnpc.reputation.FactionExposure;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
@@ -32,8 +34,9 @@ public final class DamageEscapeEvents {
     @SubscribeEvent
     public void projectileSpawned(EntityJoinLevelEvent event) {
         if (event.getLevel().isClientSide || event.loadedFromDisk()
-            || !(event.getEntity() instanceof Projectile projectile)
-            || !(projectile.getOwner() instanceof Player)) return;
+            || !(event.getEntity() instanceof Projectile projectile)) return;
+        var owner = projectile.getOwner();
+        if (!(owner instanceof Player) && !(owner instanceof AutoGunOperator npc && Companions.active(npc))) return;
 
         var data = projectile.getPersistentData();
         if (data.contains(PROJECTILE_ORIGIN)) return;
@@ -51,18 +54,24 @@ public final class DamageEscapeEvents {
         LivingEntity victim = event.getEntity();
         if (victim instanceof Player player && event.getSource().getEntity() instanceof AutoGunOperator npc
             && npc.isReturningMinorHit(player)) return;
-        if (victim instanceof AutoGunOperator npc && event.getSource().getEntity() instanceof Player player) {
-            if (npc.isHandlingMinorHit()) return;
-            long now = npc.level().getGameTime();
-            var notice = new Notice(damageOrigin(event.getSource(), player), now, null, npc.getFactionId());
-            if (npc.isDeadOrDying()) {
-                fatalHits.put(npc, new FatalHit(notice, null));
-            } else {
-                reactToPlayerDamage(npc, player, notice);
+        if (victim instanceof AutoGunOperator npc) {
+            if (event.getSource().getEntity() instanceof LivingEntity attacker
+                && (attacker instanceof Player || PlayerTargetVision.usesVisualTracking(npc, attacker))) {
+                if (npc.isHandlingMinorHit()) return;
+                long now = npc.level().getGameTime();
+                String faction = attacker instanceof Player ? npc.getFactionId() : null;
+                var notice = new Notice(damageOrigin(event.getSource(), attacker), now, null, faction);
+                if (npc.isDeadOrDying()) {
+                    fatalHits.put(npc, new FatalHit(notice, null));
+                } else if (attacker instanceof Player player) {
+                    reactToPlayerDamage(npc, player, notice);
+                } else {
+                    PlayerCombatAlerts.damaged(npc, notice);
+                }
+                return;
             }
-            return;
+            npc.reactToUnknownDanger(npc.position());
         }
-        if (victim instanceof AutoGunOperator npc) npc.reactToUnknownDanger(npc.position());
         alarmAllies(victim);
     }
 
@@ -75,7 +84,7 @@ public final class DamageEscapeEvents {
         }
     }
 
-    public static Vec3 damageOrigin(DamageSource source, Player player) {
+    public static Vec3 damageOrigin(DamageSource source, LivingEntity attacker) {
         if (source.getDirectEntity() instanceof Projectile projectile) {
             var data = projectile.getPersistentData();
             if (data.contains(PROJECTILE_ORIGIN, Tag.TAG_COMPOUND)) {
@@ -86,15 +95,16 @@ public final class DamageEscapeEvents {
             return projectile.position();
         }
         Vec3 sourcePosition = source.getSourcePosition();
-        return sourcePosition != null ? sourcePosition : player.position();
+        return sourcePosition != null ? sourcePosition : attacker.position();
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void died(LivingDeathEvent event) {
         if (event.getEntity() instanceof Player player && event.getSource().getEntity() instanceof AutoGunOperator npc
             && npc.isReturningMinorHit(player)) return;
-        if (event.getEntity() instanceof AutoGunOperator npc
-            && !npc.level().isClientSide && event.getSource().getEntity() instanceof Player) {
+        if (event.getEntity() instanceof AutoGunOperator npc && !npc.level().isClientSide
+            && event.getSource().getEntity() instanceof LivingEntity attacker
+            && (attacker instanceof Player || PlayerTargetVision.usesVisualTracking(npc, attacker))) {
             FatalHit hit = fatalHits.get(npc);
             if (hit != null) fatalHits.put(npc, new FatalHit(hit.notice(), event));
             return;

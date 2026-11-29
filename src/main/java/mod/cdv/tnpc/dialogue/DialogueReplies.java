@@ -4,6 +4,7 @@ import com.google.gson.*;
 import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
+import mod.cdv.tnpc.data.DefaultConfigJson;
 
 /** Reloaded atomically together with the authored dialogue profiles. */
 public final class DialogueReplies {
@@ -18,24 +19,7 @@ public final class DialogueReplies {
     public record Settings(Lines defaults, Map<String, Lines> loadouts) {
         public Lines forLoadout(String id) { return loadouts.getOrDefault(id, Lines.EMPTY).inherit(defaults); }
     }
-    public static final String DEFAULT_JSON = """
-        {
-          "defaults": {
-            "activity": [],
-            "news": [],
-            "help": [],
-            "follow": []
-          },
-          "loadouts": {
-            "villagers": {
-                "activity": ["I'm gathering supplies. We need to keep the village going."]
-            },
-            "illagers": {
-                "activity": ["Keeping watch. That's all you need to know."]
-            }
-          }
-        }
-        """;
+    public static final String DEFAULT_JSON = DefaultConfigJson.DIALOGUE_REPLIES;
     private DialogueReplies() {}
     public static Settings read(Path path) throws IOException {
         if (Files.notExists(path)) Files.writeString(path, DEFAULT_JSON);

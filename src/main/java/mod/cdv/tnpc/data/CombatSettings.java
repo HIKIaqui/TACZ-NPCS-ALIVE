@@ -38,27 +38,7 @@ public final class CombatSettings {
     }
     private static final Set<String> TYPES = Set.of("default", "pistol", "rifle", "sniper", "shotgun", "smg", "mg", "rpg");
     private static final Set<String> WEAPON_KEYS = Set.of("shotIntervalTicks", "burstShots", "burstPauseTicks");
-    public static final String DEFAULT_JSON = """
-        {"reactionTimeTicks":{"min":10,"max":24},"targetMemoryTicks":40,"aimDistance":10,
-         "baseAimErrorDegrees":0.6,
-         "accuracyByDistance":[{"distance":0,"spreadMultiplier":1},{"distance":15,"spreadMultiplier":1.4},
-                              {"distance":35,"spreadMultiplier":2.5},{"distance":60,"spreadMultiplier":4}],
-         "shotIntervalTicks":{"min":2,"max":4},"burstShots":{"min":1,"max":2},
-         "burstPauseTicks":{"min":18,"max":36},
-         "friendlyFire":{"shotCheck":{"enabled":true,"corridorRadius":0.35,"retryTicks":4},
-           "damageReduction":{"enabled":true,"allies":{"enabled":true,"damagePercent":50},
-             "nearbyAllies":{"enabled":true,"withinBlocks":6,"damagePercent":25},
-             "companionGroup":{"enabled":true,"damagePercent":10}}},
-         "weaponModifiers":{"tacz:minigun":{"burstShotsPercent":500,"shotIntervalTicksPercent":25}},
-         "weapons":{
-           "pistol":{"shotIntervalTicks":{"min":4,"max":8},"burstPauseTicks":{"min":16,"max":32}},
-           "smg":{"shotIntervalTicks":{"min":2,"max":4},"burstShots":{"min":1,"max":3},"burstPauseTicks":{"min":20,"max":36}},
-           "mg":{"shotIntervalTicks":{"min":2,"max":4},"burstShots":{"min":1,"max":3},"burstPauseTicks":{"min":24,"max":44}},
-           "sniper":{"shotIntervalTicks":{"min":0,"max":0},"burstShots":{"min":1,"max":1},"burstPauseTicks":{"min":40,"max":70}},
-           "shotgun":{"burstShots":{"min":1,"max":1},"burstPauseTicks":{"min":28,"max":48}},
-           "rpg":{"burstShots":{"min":1,"max":1},"burstPauseTicks":{"min":50,"max":90}}
-         }}
-        """;
+    public static final String DEFAULT_JSON = DefaultConfigJson.COMBAT;
     private static final Weapon SEED_WEAPON = new Weapon(new Range(2, 4), new Range(1, 2), new Range(18, 36));
     private static final Profile SEED = new Profile(new Range(10, 24), 40, 10, .6,
         List.of(new Point(0, 1), new Point(15, 1.4), new Point(35, 2.5), new Point(60, 4)), SEED_WEAPON, Map.of());

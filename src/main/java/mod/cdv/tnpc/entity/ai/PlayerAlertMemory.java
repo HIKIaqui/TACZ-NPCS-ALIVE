@@ -3,7 +3,7 @@ package mod.cdv.tnpc.entity.ai;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
-/** Local player-alert state. Unloading the NPC discards any unsent notice. */
+/** Local positional-alert state. Unloading the NPC discards any unsent notice. */
 public final class PlayerAlertMemory {
     public record Notice(Vec3 origin, long observedAt, @Nullable Vec3 destination, @Nullable String assaultedFaction) {
         public Notice(Vec3 origin, long observedAt, @Nullable Vec3 destination) {
@@ -78,11 +78,11 @@ public final class PlayerAlertMemory {
         return true;
     }
 
-    public void schedule(Notice notice, long now, double distance) {
+    public void schedule(Notice notice, long now, long delayTicks) {
         // A transferred notice must not reset or replace an alert already waiting to go out.
         if (pendingNotice != null) return;
         pendingNotice = notice;
-        sendAt = now + (long) Math.ceil(distance * 6.0);
+        sendAt = now + delayTicks;
     }
 
     @Nullable

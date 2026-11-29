@@ -4,6 +4,7 @@ import com.google.gson.*;
 import com.mojang.logging.LogUtils;
 import java.nio.file.*;
 import java.util.*;
+import mod.cdv.tnpc.data.DefaultConfigJson;
 import net.minecraft.server.MinecraftServer;
 
 /** Independent reloadable feature config; existing behavior files remain valid. */
@@ -12,27 +13,7 @@ public final class OfflineConfig {
     public record Profile(boolean enabled, Map<String, Action> actions) {}
     public record Settings(int ticksPerPoint, int maxActionsPerTick, int nearbyNpcLimit,
                            int populationRadius, Profile defaults, Map<String, Profile> loadouts) {}
-    public static final String DEFAULT_JSON = """
-        {
-          "ticksPerPoint": 1200,
-          "maxActionsPerTick": 16,
-          "nearbyNpcLimit": 8,
-          "populationRadius": 32,
-          "offlineActions": {
-            "enabled": true,
-            "placeCampfire": { "enabled": true, "cost": 2, "weight": 1 },
-            "rest": { "enabled": true, "cost": 1, "weight": 1 },
-            "meetAllies": { "enabled": true, "cost": 5, "weight": 1 },
-            "loot": { "enabled": true, "cost": 2, "weight": 1 },
-            "share": { "enabled": true, "cost": 1, "weight": 1 },
-            "move": { "enabled": true, "cost": 1, "weight": 1 }
-          },
-          "loadouts": {
-            "villagers": { "offlineActions": { "share": { "weight": 2 } } },
-            "illagers": { "offlineActions": { "loot": { "weight": 2 } } }
-          }
-        }
-        """;
+    public static final String DEFAULT_JSON = DefaultConfigJson.OFFLINE_ACTIONS;
     private static volatile Settings current = parse(JsonParser.parseString(DEFAULT_JSON).getAsJsonObject());
     public static Settings settings() { return current; }
     public static Profile forLoadout(String id) { return current.loadouts().getOrDefault(id, current.defaults()); }
