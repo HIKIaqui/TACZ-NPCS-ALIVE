@@ -39,9 +39,10 @@ public final class CompanionCombat {
         long now=player.level().getGameTime();support.entrySet().removeIf(e->e.getValue().until()<=now);
         for(var npc:player.level().getEntitiesOfClass(AutoGunOperator.class,player.getBoundingBox().inflate(64),
             npc->Companions.owns(npc,player) && defensive(npc) && npc.getTarget()==null)) {
-            if(npc==target || !npc.isAlive() || npc.isAlliedTo(target) || !npc.canAttack(target)
+            if (npc == target || !npc.isAlive()) continue;
+            double range = npc.getDetectionRange();
+            if(npc.distanceToSqr(target) > range * range || npc.isAlliedTo(target) || !npc.canAttack(target)
                 || NpcConversations.holdingCompanionCombat(npc) || catchingUp(npc) || farFromLeader(npc)
-                || npc.distanceToSqr(target)>npc.getDetectionRange()*npc.getDetectionRange()
                 || !npc.getSensing().hasLineOfSight(target))continue;
             support.put(npc.getUUID(),new Support(player.getUUID(),target.getUUID(),now+1200));
             npc.setTarget(target);

@@ -20,6 +20,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.FileAttribute;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -50,6 +51,7 @@ public final class TemplateDataManager {
     public static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     public static final HashMap<String, NPCTemplate> TEMPLATES = new HashMap();
     public static final HashMap<String, Set<EntityType<?>>> FACTIONS = new HashMap();
+    private static volatile Map<EntityType<?>, Set<String>> factionsByEntityType = Map.of();
     public static final HashMap<String, ArrayList<StructureTemplate>> STRUCTURES = new HashMap();
     public static final String DEFAULT_FACTIONS = DefaultConfigJson.FACTIONS;
     public static final String DEFAULT_LOADOUTS = DefaultConfigJson.LOADOUTS;
@@ -85,9 +87,11 @@ public final class TemplateDataManager {
             var templates = TemplateDataManager.loadTemplates(server, loadoutPath);
             var factions = TemplateDataManager.loadFactions(factionsPath);
             var structures = TemplateDataManager.loadStructures(structuresPath);
+            var factionIndex = indexFactions(factions);
             templates.putIfAbsent("default", NPCTemplate.DEFAULT);
             TEMPLATES.clear(); TEMPLATES.putAll(templates);
             FACTIONS.clear(); FACTIONS.putAll(factions);
+            factionsByEntityType = factionIndex;
             STRUCTURES.clear(); STRUCTURES.putAll(structures);
             return true;
         }
@@ -95,6 +99,19 @@ public final class TemplateDataManager {
             com.mojang.logging.LogUtils.getLogger().error("Could not load NPC templates/factions/structures; keeping previous settings. Replace aligned/opposed with faction and relations.", e);
             return false;
         }
+    }
+
+    private static Map<EntityType<?>, Set<String>> indexFactions(Map<String, Set<EntityType<?>>> factions) {
+        Map<EntityType<?>, Set<String>> index = new HashMap<>();
+        factions.forEach((name, types) -> {
+            for (EntityType<?> type : types) index.computeIfAbsent(type, ignored -> new HashSet<>()).add(name);
+        });
+        index.replaceAll((type, names) -> Set.copyOf(names));
+        return Map.copyOf(index);
+    }
+
+    public static long mobRelation(NPCTemplate template, EntityType<?> type) {
+        return NpcRelations.mobValue(template, factionsByEntityType.getOrDefault(type, Set.of()), type.getCategory().getName());
     }
 
     private static Map<String, ArrayList<StructureTemplate>> loadStructures(Path structuresPath) throws FileNotFoundException {

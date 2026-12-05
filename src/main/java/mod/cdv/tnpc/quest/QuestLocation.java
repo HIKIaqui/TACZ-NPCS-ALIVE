@@ -37,15 +37,16 @@ public final class QuestLocation {
             // References can point to unloaded start chunks: skip those instead of loading them.
             chunk.getAllReferences().forEach((structure, references) -> {
                 var structureId = registry.getKey(structure);
-                if (structureId == null || !relevant.contains(structureId.toString())) return;
+                if (structureId == null) return;
+                String id = structureId.toString();
+                if (!relevant.contains(id)) return;
                 for (long reference : references) {
                     ChunkPos startPos = new ChunkPos(reference);
                     var startChunk = level.getChunkSource().getChunkNow(startPos.x, startPos.z);
                     if (startChunk == null) { complete[0] = false; continue; }
                     var start = startChunk.getStartForStructure(structure);
                     if (start != null && start.isValid() && start.getBoundingBox().isInside(pos)) {
-                        var id = registry.getKey(structure);
-                        if (id != null) structures.add(id.toString());
+                        structures.add(id);
                         break;
                     }
                 }

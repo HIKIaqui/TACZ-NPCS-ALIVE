@@ -31,9 +31,11 @@ public final class OfflineActions {
     }
     private static long now(ServerLevel level) { return level.getServer().overworld().getGameTime(); }
     public void observe(AutoGunOperator npc, ServerLevel level) {
+        observe(level, OfflineConfig.forLoadout(npc.getTemplateId()).enabled());
+    }
+    private void observe(ServerLevel level, boolean enabled) {
         long before = wallet.balance();
-        wallet.observe(now(level), OfflineGrants.get(level.getServer()).total(),
-            OfflineConfig.forLoadout(npc.getTemplateId()).enabled());
+        wallet.observe(now(level), OfflineGrants.get(level.getServer()).total(), enabled);
         if (wallet.balance() > before) { pending = true; delay = 20; failures.clear(); }
     }
     public void save(CompoundTag tag) {
@@ -55,24 +57,26 @@ public final class OfflineActions {
         pending = data.getBoolean("pending"); lastAction = data.getString("lastAction"); delay = 0;
     }
     public void tick(AutoGunOperator npc, ServerLevel level) {
-        observe(npc, level);
-        if(mod.cdv.tnpc.companion.Companions.active(npc)) return;
-        if (!pending || !npc.isAlive() || npc.isNoAi() || !OfflineConfig.forLoadout(npc.getTemplateId()).enabled()) return;
+        var profile = OfflineConfig.forLoadout(npc.getTemplateId());
+        observe(level, profile.enabled());
+        if (!pending || !profile.enabled() || !npc.isAlive() || npc.isNoAi()
+            || mod.cdv.tnpc.companion.Companions.active(npc)) return;
         if (delay-- > 0) return;
         delay = 20;
         // Never apply deferred peaceful actions while the NPC is fighting or escaping.
         if (npc.getTarget() != null || npc.isOnAlert() || npc.isOnFire()) return;
         List<String> candidates = new ArrayList<>();
-        var profile = OfflineConfig.forLoadout(npc.getTemplateId());
+        int total = 0;
         for (var entry : profile.actions().entrySet()) {
             var action = entry.getValue();
-            if (action.enabled() && wallet.balance() >= cost(entry.getKey(), profile) && failures.getOrDefault(entry.getKey(), 0) < 3 && eligible(entry.getKey(), npc))
+            if (action.enabled() && wallet.balance() >= cost(entry.getKey(), profile) && failures.getOrDefault(entry.getKey(), 0) < 3 && eligible(entry.getKey(), npc)) {
                 candidates.add(entry.getKey());
+                total += action.weight();
+            }
         }
         if (candidates.isEmpty()) { pending = false; return; }
         // One attempt per NPC per second and a shared world budget prevent load spikes.
         if (!OfflineEvents.claimAttempt(level.getServer())) return;
-        int total = candidates.stream().mapToInt(id -> profile.actions().get(id).weight()).sum();
         int roll = npc.getRandom().nextInt(total); String chosen = candidates.get(0);
         for (String id : candidates) {
             roll -= profile.actions().get(id).weight(); if (roll < 0) { chosen = id; break; }
@@ -105,7 +109,7 @@ public final class OfflineActions {
             case "meetAllies" -> !alliedLoadouts(npc).isEmpty();
             case "loot" -> OfflineLoot.hasPools(npc);
             case "share" -> mod.cdv.tnpc.inventory.NpcInventoryConfig.forLoadout(npc.getTemplateId()).shareItems()
-                && !npc.getNpcInventory().cargoSnapshot().isEmpty();
+                && npc.getNpcInventory().hasCargo();
             default -> false;
         };
     }

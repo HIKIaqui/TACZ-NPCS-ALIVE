@@ -13,12 +13,18 @@ import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.village.poi.*;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.pathfinder.Path;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.InteractionHand;
 import net.neoforged.neoforge.event.EventHooks;
 
 /** Walk to an existing campsite or prepare one; perform fire actions before actual rest. */
 public class RestAtPoiGoal extends Goal {
     private enum Phase { MOVING, BUILDING, LIGHTING, RESTING, STOPPED }
+    private record RestPoi(BlockPos position, BlockState state, boolean unlit, double distanceSqr) {}
+    private static final Comparator<RestPoi> REST_POI_ORDER = Comparator.comparing(RestPoi::unlit)
+        .thenComparingDouble(RestPoi::distanceSqr);
+    private static final int[] CAMPSITE_HEIGHTS = {0, -1, 1, -2, 2};
+    private static final int[] REST_SPOT_HEIGHTS = {0, -1, 1, -2};
     private final AutoGunOperator op;
     private final RestActivities activities;
     private long nextAttemptTick, travelDeadline, restUntil, actionUntil, nextSocialScanTick;
@@ -56,15 +62,18 @@ public class RestAtPoiGoal extends Goal {
         if (!settings.enabled() || op.getRandom().nextDouble() >= settings.chance()) return false;
         meetingPoint = null; destination = null; path = null; plannedNew = false;
         boolean canLight = campfire.canLight() && EventHooks.canEntityGrief(level, op);
-        List<BlockPos> points = level.getPoiManager().getInRange(this::accepts, op.blockPosition(), settings.searchRadius(), PoiManager.Occupancy.ANY)
+        BlockPos origin = op.blockPosition();
+        List<RestPoi> points = level.getPoiManager().getInRange(this::accepts, origin, settings.searchRadius(), PoiManager.Occupancy.ANY)
             .map(poi -> poi.getPos().immutable()).filter(level::hasChunkAt)
-            .sorted(Comparator.<BlockPos>comparingInt(pos -> level.getBlockState(pos).is(Blocks.CAMPFIRE)
-                && !level.getBlockState(pos).getValue(CampfireBlock.LIT) ? 1 : 0)
-                .thenComparingDouble(pos -> pos.distSqr(op.blockPosition())))
-            .limit(16).toList();
-        for (BlockPos point : points) {
-            boolean fire = level.getBlockState(point).is(Blocks.CAMPFIRE);
-            if (fire && !NpcCampfires.isUsable(level.getBlockState(point), canLight)) continue;
+            .map(pos -> {
+                BlockState state = level.getBlockState(pos);
+                return new RestPoi(pos, state, state.is(Blocks.CAMPFIRE) && !state.getValue(CampfireBlock.LIT), pos.distSqr(origin));
+            })
+            .sorted(REST_POI_ORDER).limit(16).toList();
+        for (RestPoi poi : points) {
+            BlockPos point = poi.position();
+            boolean fire = poi.state().is(Blocks.CAMPFIRE);
+            if (fire && !NpcCampfires.isUsable(poi.state(), canLight)) continue;
             if (CampfireEvents.RESERVATIONS.hasRoom(NpcCampfires.site(level, point, fire), op.getUUID(), capacity(fire), now)
                 && findRestSpot(level, point)) { meetingPoint = point; return true; }
         }
@@ -73,7 +82,7 @@ public class RestAtPoiGoal extends Goal {
         for (int attempt = 0; attempt < 24; attempt++) {
             int dx = op.getRandom().nextInt(-8, 9), dz = op.getRandom().nextInt(-8, 9);
             if (dx * dx + dz * dz < 9) continue;
-            for (int dy : new int[] {0, -1, 1, -2, 2}) {
+            for (int dy : CAMPSITE_HEIGHTS) {
                 BlockPos point = op.blockPosition().offset(dx, dy, dz);
                 if (NpcCampfires.spaceForNew(level, op, point) && !NpcCampfires.fireNearby(level, op, point) && findRestSpot(level, point)) {
                     meetingPoint = point; plannedNew = true; return true;
@@ -88,7 +97,7 @@ public class RestAtPoiGoal extends Goal {
         for (int attempt = 0; attempt < 16; attempt++) {
             int dx = op.getRandom().nextInt(-3, 4), dz = op.getRandom().nextInt(-3, 4);
             if (dx * dx + dz * dz < 4) continue;
-            for (int dy : new int[] {0, -1, 1, -2}) {
+            for (int dy : REST_SPOT_HEIGHTS) {
                 BlockPos spot = point.offset(dx, dy, dz);
                 if (!level.getWorldBorder().isWithinBounds(spot) || !level.hasChunkAt(spot) || !level.hasChunkAt(spot.below())) continue;
                 var floor = level.getBlockState(spot.below());
@@ -186,12 +195,7 @@ public class RestAtPoiGoal extends Goal {
         activities.maintenance(level, now, restUntil, settings.maintenance());
         if (now >= nextSocialScanTick) {
             nextSocialScanTick = now + 40;
-            socialPartner = settings.socialRadius() <= 0 ? null : level.getEntitiesOfClass(AutoGunOperator.class,
-                op.getBoundingBox().inflate(settings.socialRadius()), other -> other != op && other.isAlive()
-                    && other.getTarget() == null && other.getNavigation().isDone() && !op.isOpposedTo(other)
-                    && !other.isOpposedTo(op) && op.getSensing().hasLineOfSight(other))
-                .stream().min(Comparator.<AutoGunOperator, Boolean>comparing(other -> !other.canTalkAtRest())
-                    .thenComparingDouble(op::distanceToSqr)).orElse(null);
+            socialPartner = findSocialPartner(level, settings.socialRadius());
         }
         if (socialPartner != null && socialPartner.isAlive() && socialPartner.getTarget() == null
             && op.distanceToSqr(socialPartner) <= settings.socialRadius() * settings.socialRadius()) {
@@ -209,6 +213,25 @@ public class RestAtPoiGoal extends Goal {
         if (talking) op.getLookControl().setLookAt(conversationPartner, 20, 20);
         else op.getLookControl().setLookAt(meetingPoint.getX() + 0.5, op.getEyeY(), meetingPoint.getZ() + 0.5, 20, 20);
     }
+    @Nullable
+    private AutoGunOperator findSocialPartner(ServerLevel level, double radius) {
+        if (radius <= 0) return null;
+        AutoGunOperator best = null;
+        boolean bestCanTalk = false;
+        double bestDistance = Double.POSITIVE_INFINITY;
+        for (AutoGunOperator other : level.getEntitiesOfClass(AutoGunOperator.class, op.getBoundingBox().inflate(radius),
+                npc -> npc != op && npc.isAlive() && npc.getTarget() == null && npc.getNavigation().isDone())) {
+            boolean canTalk = other.canTalkAtRest();
+            double distance = op.distanceToSqr(other);
+            if (best != null && (canTalk == bestCanTalk ? Double.compare(distance, bestDistance) >= 0 : bestCanTalk)) continue;
+            if (op.isOpposedTo(other) || other.isOpposedTo(op) || !op.getSensing().hasLineOfSight(other)) continue;
+            best = other;
+            bestCanTalk = canTalk;
+            bestDistance = distance;
+        }
+        return best;
+    }
+
     private int roll(int min, int max) { return op.getRandom().nextInt(min, max + 1); }
     @Override public void stop() {
         if (op.getTarget() != null || op.hurtTime > 0 || op.isOnFire()) op.becomeAlert();

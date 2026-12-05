@@ -38,6 +38,7 @@ public final class CampfireClock {
         return deadlines.remove(pos) != null;
     }
     public List<Due> pollDue(long now, int budget) {
+        if (budget <= 0 || queue.isEmpty() || queue.peek().deadline() > now) return List.of();
         List<Due> due = new ArrayList<>();
         while (budget-- > 0 && !queue.isEmpty() && queue.peek().deadline() <= now) {
             Due entry = queue.poll();

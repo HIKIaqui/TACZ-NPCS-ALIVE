@@ -100,7 +100,6 @@ extends Goal {
             this.panicPath = null;
             boolean flag = this.mob.getSensing().hasLineOfSight((Entity)livingentity);
             var profile = mod.cdv.tnpc.data.NpcBehaviorConfig.combatFor(mob.getTemplateId());
-            var weapon = profile.weapon(mob.combatGunType());
             var modifier = profile.modifier(mob.combatGunId());
             long now = mob.level().getGameTime();
             combat.observe(livingentity.getUUID(), flag, now, profile, mob.getRandom()::nextInt);
@@ -124,7 +123,8 @@ extends Goal {
             } else if (d0 < (double)(this.attackRadiusSqr * 0.25f)) {
                 this.strafingBackwards = true;
             }
-            boolean bl3 = flag2 = (d0 > (double)this.attackRadiusSqr || this.seeTime < 5) && this.attackDelay <= 0;
+            double approachRadiusSqr = mob.getTacticalCombat().advancingOn(livingentity) ? 16.0 : this.attackRadiusSqr;
+            boolean bl3 = flag2 = (d0 > approachRadiusSqr || this.seeTime < 5) && this.attackDelay <= 0;
             if (flag2) {
                 --this.updatePathDelay;
                 if (this.updatePathDelay <= 0) {
@@ -167,6 +167,7 @@ extends Goal {
                     friendlyRetryAt=now+friendly.retryTicks();return;
                 }
                 // Stable suppliers: repeated reads/pellets share the same NPC aim centre.
+                var weapon = profile.weapon(mob.combatGunType());
                 this.lastResult = mob.shoot(() -> pitch, () -> yaw);
                 if (this.lastResult == ShootResult.NOT_DRAW) {
                     ((AutoGunOperator)(this.mob)).draw(() -> this.mob.getMainHandItem());

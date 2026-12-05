@@ -14,13 +14,14 @@ import net.minecraft.world.level.saveddata.SavedData;
 
 /** One saved ledger per dimension. Unloaded chunks never get force-loaded by a timer. */
 public final class CampfireTimers extends SavedData {
+    private static final Factory<CampfireTimers> FACTORY = new Factory<>(CampfireTimers::new, CampfireTimers::load);
     private final CampfireClock clock = new CampfireClock();
     private final Set<Long> loadedChunks = new HashSet<>();
     private final LinkedHashSet<Long> pendingScans = new LinkedHashSet<>();
     private Boolean enabledLastTick;
 
     public static CampfireTimers get(ServerLevel level) {
-        return level.getDataStorage().computeIfAbsent(new Factory<>(CampfireTimers::new, CampfireTimers::load), "tacznpcs_campfires");
+        return level.getDataStorage().computeIfAbsent(FACTORY, "tacznpcs_campfires");
     }
     private static CampfireTimers load(CompoundTag tag, HolderLookup.Provider lookup) {
         CampfireTimers data = new CampfireTimers();
@@ -57,6 +58,7 @@ public final class CampfireTimers extends SavedData {
         } else if (clock.forget(pos.asLong())) setDirty();
     }
     public boolean hasPendingScanNear(BlockPos pos, int radius) {
+        if (pendingScans.isEmpty()) return false;
         for (int x = (pos.getX() - radius) >> 4; x <= (pos.getX() + radius) >> 4; x++)
             for (int z = (pos.getZ() - radius) >> 4; z <= (pos.getZ() + radius) >> 4; z++)
                 if (pendingScans.contains(ChunkPos.asLong(x, z))) return true;

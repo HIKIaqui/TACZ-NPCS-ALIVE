@@ -37,19 +37,35 @@ public final class CurrencySolver {
                 best=new Payment(value,count,Collections.unmodifiableMap(new LinkedHashMap<>(selected)));
             if(types==0 || start>=coins.size() || value==target) return;
             long remaining=target-value;
-            // Optimistic bound permits pruning without excluding any legal combination.
-            long[] largest=new long[types];
-            for(int i=start;i<coins.size();i++) {
-                Coin c=coins.get(i); long capacity=Math.min(c.maxCount(),remaining/c.value())*c.value();
-                for(int k=0;k<types;k++) if(capacity>largest[k]) { long swap=largest[k]; largest[k]=capacity; capacity=swap; }
+            // The last denomination is checked directly at its maximum below.
+            // Only branches that can recurse benefit from a separate bound scan.
+            if (types > 1) {
+                long[] largest = new long[types];
+                for (int i = start; i < coins.size(); i++) {
+                    Coin coin = coins.get(i);
+                    long capacity = Math.min(coin.maxCount(), remaining / coin.value()) * coin.value();
+                    for (int k = 0; k < types; k++) {
+                        if (capacity <= largest[k]) continue;
+                        long swap = largest[k];
+                        largest[k] = capacity;
+                        capacity = swap;
+                    }
+                }
+                long upper = value;
+                for (long capacity : largest) upper += capacity;
+                if (upper < best.value()) return;
             }
-            long upper=value; for(long capacity:largest) upper+=capacity;
-            if(upper<best.value()) return;
             for(int i=start;i<coins.size();i++) {
                 Coin c=coins.get(i); int max=(int)Math.min(c.maxCount(),remaining/c.value());
                 if(best.value()==target && count+(remaining+c.value()-1)/c.value()>=best.coins()) break;
                 if(types==1) {
-                    if(max>0) { selected.put(c.item(),max); visit(coins.size(),0,value+c.value()*max,count+max,selected); selected.remove(c.item()); }
+                    long paid = value + c.value() * max;
+                    int spent = count + max;
+                    if (max > 0 && (paid > best.value() || paid == best.value() && spent < best.coins())) {
+                        selected.put(c.item(), max);
+                        best = new Payment(paid, spent, Collections.unmodifiableMap(new LinkedHashMap<>(selected)));
+                        selected.remove(c.item());
+                    }
                 } else for(int n=max;n>=1;n--) {
                     selected.put(c.item(),n); visit(i+1,types-1,value+c.value()*n,count+n,selected); selected.remove(c.item());
                 }

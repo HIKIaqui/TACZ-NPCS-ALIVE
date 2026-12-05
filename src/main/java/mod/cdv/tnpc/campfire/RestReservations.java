@@ -8,7 +8,22 @@ public final class RestReservations {
     public record Spot(int x, int y, int z) {}
     private record Lease(Site site, Spot spot, long until) {}
     private final Map<UUID, Lease> leases = new HashMap<>();
-    private void prune(long now) { leases.values().removeIf(lease -> lease.until() <= now); }
+    // A refresh or release may leave this bound earlier than necessary, never later.
+    private long nextExpiry = Long.MAX_VALUE;
+    private void prune(long now) {
+        if (now < nextExpiry) return;
+        nextExpiry = Long.MAX_VALUE;
+        var iterator = leases.values().iterator();
+        while (iterator.hasNext()) {
+            long until = iterator.next().until();
+            if (until <= now) iterator.remove();
+            else nextExpiry = Math.min(nextExpiry, until);
+        }
+    }
+    private void put(UUID owner, Lease lease) {
+        leases.put(owner, lease);
+        nextExpiry = Math.min(nextExpiry, lease.until());
+    }
     public boolean spotFree(String dimension, Spot spot, UUID owner, long now) {
         prune(now);
         return leases.entrySet().stream().noneMatch(entry -> !entry.getKey().equals(owner)
@@ -18,16 +33,21 @@ public final class RestReservations {
     }
     public boolean hasRoom(Site site, UUID owner, int capacity, long now) {
         prune(now);
-        return leases.entrySet().stream().filter(entry -> !entry.getKey().equals(owner) && entry.getValue().site().equals(site)).count() < capacity;
+        if (capacity <= 0) return false;
+        int occupied = 0;
+        for (var entry : leases.entrySet()) {
+            if (!entry.getKey().equals(owner) && entry.getValue().site().equals(site) && ++occupied >= capacity) return false;
+        }
+        return true;
     }
     public boolean claim(UUID owner, Site site, Spot spot, int capacity, long now) {
         if (!hasRoom(site, owner, capacity, now) || !spotFree(site.dimension(), spot, owner, now)) return false;
-        leases.put(owner, new Lease(site, spot, now + 200)); return true;
+        put(owner, new Lease(site, spot, now + 200)); return true;
     }
     public boolean refresh(UUID owner, long now) {
         Lease lease = leases.get(owner);
         if (lease == null || lease.until() <= now) { leases.remove(owner); return false; }
-        leases.put(owner, new Lease(lease.site(), lease.spot(), now + 200)); return true;
+        put(owner, new Lease(lease.site(), lease.spot(), now + 200)); return true;
     }
     public boolean campfireNear(Site site, UUID except, int radius, long now) {
         prune(now);
@@ -38,5 +58,5 @@ public final class RestReservations {
         long x = (long)a.x() - b.x(), y = (long)a.y() - b.y(), z = (long)a.z() - b.z(); return x*x + y*y + z*z;
     }
     public void release(UUID owner) { leases.remove(owner); }
-    public void clear() { leases.clear(); }
+    public void clear() { leases.clear(); nextExpiry = Long.MAX_VALUE; }
 }

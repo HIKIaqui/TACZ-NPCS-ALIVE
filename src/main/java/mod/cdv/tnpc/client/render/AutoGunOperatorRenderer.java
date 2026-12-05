@@ -34,6 +34,7 @@ import org.jetbrains.annotations.NotNull;
 
 public class AutoGunOperatorRenderer
 extends HumanoidMobRenderer<AutoGunOperator, AutoGunOperatorModel> {
+    private static final EquipmentSlot[] EQUIPMENT_SLOTS = EquipmentSlot.values();
     public static HashMap<AutoGunOperator, FakePlayer> fakePlayerCache = new HashMap();
     private final FakeInternalPlayerRenderer slimRenderer;
     private final FakeInternalPlayerRenderer wideRenderer;
@@ -76,7 +77,7 @@ extends HumanoidMobRenderer<AutoGunOperator, AutoGunOperatorModel> {
         plr.swingingArm = op.swingingArm;
         plr.swingTime = op.swingTime;
         plr.setHealth(op.getHealth());
-        for (EquipmentSlot value : EquipmentSlot.values()) {
+        for (EquipmentSlot value : EQUIPMENT_SLOTS) {
             plr.setItemSlot(value, switch (value) {
                 case MAINHAND -> op.getDisplayedHandItem(InteractionHand.MAIN_HAND);
                 case OFFHAND -> op.getDisplayedHandItem(InteractionHand.OFF_HAND);

@@ -7,10 +7,11 @@ import net.minecraft.world.level.saveddata.SavedData;
 
 /** Cumulative credit reaches unloaded NPCs without loading their chunks. */
 public final class OfflineGrants extends SavedData {
+    private static final Factory<OfflineGrants> FACTORY = new Factory<>(OfflineGrants::new, OfflineGrants::load);
     private long total;
     public static OfflineGrants get(MinecraftServer server) {
         return server.overworld().getDataStorage().computeIfAbsent(
-            new Factory<>(OfflineGrants::new, OfflineGrants::load), "tacznpcs_offline_grants");
+            FACTORY, "tacznpcs_offline_grants");
     }
     private static OfflineGrants load(CompoundTag tag, HolderLookup.Provider lookup) {
         OfflineGrants data = new OfflineGrants(); data.total = Math.max(0, tag.getLong("total")); return data;

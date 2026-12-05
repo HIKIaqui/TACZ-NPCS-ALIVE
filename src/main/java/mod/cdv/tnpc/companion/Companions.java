@@ -14,7 +14,11 @@ import net.minecraft.world.phys.Vec3;
 /** Persistent ownership and orders. No chunk tickets, remote simulation, or client-owned inventory changes. */
 public final class Companions {
     private static final String KEY="tnpcCompanion";
-    public static UUID owner(AutoGunOperator npc) { if(npc.level().isClientSide)return npc.syncedCompanionOwner();var t=npc.getPersistentData().getCompound(KEY);return t.hasUUID("owner") ? t.getUUID("owner") : null; }
+    public static UUID owner(AutoGunOperator npc) {
+        if (npc.level().isClientSide) return npc.syncedCompanionOwner();
+        if (npc.getPersistentData().get(KEY) instanceof CompoundTag tag && tag.hasUUID("owner")) return tag.getUUID("owner");
+        return null;
+     }
     public static boolean active(AutoGunOperator npc) { return owner(npc)!=null; }
     public static boolean owns(AutoGunOperator npc,ServerPlayer p) { return p.getUUID().equals(owner(npc)); }
     public static boolean waiting(AutoGunOperator npc) { return active(npc) && npc.getPersistentData().getCompound(KEY).getBoolean("waiting"); }
@@ -30,8 +34,9 @@ public final class Companions {
     public static ServerPlayer leader(AutoGunOperator npc) { var id=owner(npc);return id==null || npc.level().getServer()==null ? null : npc.level().getServer().getPlayerList().getPlayer(id); }
     public static void dismiss(AutoGunOperator npc) { CompanionCombat.clearSupport(npc);npc.getPersistentData().remove(KEY);npc.syncCompanionOwner(null);npc.getNavigation().stop();npc.setSprinting(false); }
     public static void tick(AutoGunOperator npc) {
-        npc.syncCompanionOwner(owner(npc));
-        if(!active(npc))return;
+        UUID owner = owner(npc);
+        npc.syncCompanionOwner(owner);
+        if (owner == null) return;
         CompanionCombat.update(npc);
         if(npc.tickCount%20!=0)return;
         var p=leader(npc);

@@ -139,13 +139,14 @@ public final class DamageEscapeEvents {
     private void alarmAllies(LivingEntity victim) {
         if (!(victim.level() instanceof ServerLevel level)) return;
         // 48 is the validated upper bound for allyAlertRadius. No chunk is forced to load.
-        for (AutoGunOperator npc : level.getEntitiesOfClass(AutoGunOperator.class, victim.getBoundingBox().inflate(48))) {
-            var settings = NpcBehaviorConfig.damageEscapeFor(npc.getTemplateId());
+        var candidates = level.getEntitiesOfClass(AutoGunOperator.class, victim.getBoundingBox().inflate(48),
+            npc -> npc != victim && npc.isAlive() && npc.getTarget() == null);
+        for (AutoGunOperator npc : candidates) {
             double radius = NpcBehaviorConfig.perceptionFor(npc.getTemplateId()).allyAlertRadius();
-            if (npc == victim || !npc.isAlive() || npc.getTarget() != null || npc.isOnAlert()
+            if (radius <= 0 || npc.distanceToSqr(victim) > radius * radius) continue;
+            var settings = NpcBehaviorConfig.damageEscapeFor(npc.getTemplateId());
+            if (!settings.enabled() || !settings.reactToAllies() || npc.isOnAlert()
                 || npc.getDamageEscapeMemory().active(level.getGameTime())
-                || !settings.enabled() || !settings.reactToAllies() || radius <= 0
-                || npc.distanceToSqr(victim) > radius * radius
                 || !npc.isAlliedTo(victim) || npc.isOpposedTo(victim)) continue;
             npc.reactToUnknownDanger(victim.position());
         }

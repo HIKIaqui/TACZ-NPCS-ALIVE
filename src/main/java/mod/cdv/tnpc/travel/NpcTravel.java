@@ -49,7 +49,9 @@ public final class NpcTravel {
         return noPlayerNear(level, npc.position(), TravelConfig.settings().playerExclusionRadius());
     }
     private static boolean noPlayerNear(ServerLevel level, Vec3 pos, double radius) {
-        return level.players().stream().noneMatch(p -> p.distanceToSqr(pos) < radius * radius);
+        double radiusSqr = radius * radius;
+        for (var player : level.players()) if (player.distanceToSqr(pos) < radiusSqr) return false;
+        return true;
     }
     public static boolean depart(AutoGunOperator npc, ServerLevel level, boolean alreadyUnloaded) {
         if (!eligible(npc, level) || !hidden(level, npc)) return false;

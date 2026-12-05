@@ -1,7 +1,6 @@
 package mod.cdv.tnpc.entity.goal;
 
 import mod.cdv.tnpc.entity.AutoGunOperator;
-import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.targeting.TargetingConditions;
@@ -35,17 +34,18 @@ public class AlertEnemiesGoal extends Goal {
         // This notification must not bypass our reduced perception while calm/resting.
         double scanRange = Math.min(24.0, this.op.getDetectionRange());
         this.conditions.range(scanRange);
-        for (PathfinderMob enemy : this.op.level().getNearbyEntities(PathfinderMob.class,
-                this.conditions, this.op, this.op.getBoundingBox().inflate(scanRange, Math.min(8.0, scanRange), scanRange))) {
-            // We only know the recipient's relationship policy for our own NPCs.
-            // Vanilla/modded mobs retain their own target selection instead of being forced to retaliate.
-            if (!(enemy instanceof AutoGunOperator recipient)) continue;
-            double range = Math.min(enemy.getAttributeValue(Attributes.FOLLOW_RANGE), recipient.getDetectionRange());
-            if (enemy.getTarget() == null && this.op.distanceToSqr(enemy) < range * range
-                && recipient.isOpposedTo(this.op)
-                && enemy.canAttack(this.op)) {
-                enemy.setTarget(this.op);
-            }
+        // Only our NPCs can receive this notification. Check their ability to
+        // retaliate before asking vanilla to check visibility.
+        var area = this.op.getBoundingBox().inflate(scanRange, Math.min(8.0, scanRange), scanRange);
+        var recipients = this.op.level().getEntitiesOfClass(AutoGunOperator.class, area,
+            enemy -> enemy != this.op && enemy.isAlive() && enemy.getTarget() == null);
+        recipients.removeIf(enemy -> {
+            double range = Math.min(enemy.getAttributeValue(Attributes.FOLLOW_RANGE), enemy.getDetectionRange());
+            return !(this.op.distanceToSqr(enemy) < range * range)
+                || !enemy.isOpposedTo(this.op) || !enemy.canAttack(this.op) || !this.conditions.test(this.op, enemy);
+        });
+        for (AutoGunOperator enemy : recipients) {
+            if (enemy.getTarget() == null) enemy.setTarget(this.op);
         }
     }
 }

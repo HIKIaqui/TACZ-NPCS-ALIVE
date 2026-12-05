@@ -66,6 +66,9 @@ public final class DefaultConfigJson {
             "allyAlertRadius": 12.0
           },
           "combatAwareness": {
+            "combatAiType": "seeker",
+            "retreatDistance": 10,
+            "tacticalMaxWaitTicks": 160,
             "vision": {
               "players": true,
               "followers": true,

@@ -1,6 +1,5 @@
 package mod.cdv.tnpc.entity.goal;
 
-import java.util.ArrayList;
 import mod.cdv.tnpc.data.NpcBehaviorConfig;
 import mod.cdv.tnpc.entity.AutoGunOperator;
 import mod.cdv.tnpc.entity.ai.PlayerTargetVision;
@@ -23,18 +22,17 @@ public final class PerceptionTargetGoal extends NearestAttackableTargetGoal<Livi
     @Override protected void findTarget() {
         double range = npc.getDetectionRange();
         targetConditions.range(range);
-        // Followers share the existing mob query. Players can be seen above and below that search area.
-        var candidates = new ArrayList<>(npc.level().getEntitiesOfClass(
-            LivingEntity.class, getTargetSearchArea(range), entity -> !(entity instanceof Player)
-                && (!PlayerTargetVision.usesVisualTracking(npc, entity)
-                    || PlayerTargetVision.isInRangeAndCone(npc, entity, range))));
+        var vision = NpcBehaviorConfig.combatAwarenessFor(npc.getTemplateId()).vision();
+        var scan = new PlayerTargetVision.Scan(npc, vision, range);
+        // EntityGetter returns a fresh list. Players can be seen above and below the mob search area.
+        var candidates = npc.level().getEntitiesOfClass(LivingEntity.class, getTargetSearchArea(range), scan::includesNonPlayer);
         var memory = npc.getPlayerAlert();
         var clue = npc.getTemplate() != null ? memory.unidentifiedAggression(npc.level().getGameTime()) : null;
-        double suspicionRadiusSqr = NpcBehaviorConfig.combatAwarenessFor(npc.getTemplateId()).vision().suspicionRadiusSqr();
+        double suspicionRadiusSqr = vision.suspicionRadiusSqr();
         ServerPlayer suspect = null;
         double closest = Double.POSITIVE_INFINITY;
         for (Player player : npc.level().players()) {
-            if (!PlayerTargetVision.isInRangeAndCone(npc, player, range)) continue;
+            if (!scan.includesPlayer(player)) continue;
             candidates.add(player);
             if (clue == null || !(player instanceof ServerPlayer serverPlayer) || serverPlayer.isCreative()) continue;
 
@@ -49,7 +47,17 @@ public final class PerceptionTargetGoal extends NearestAttackableTargetGoal<Livi
             FactionExposure.identify(suspect, clue.assaultedFaction(), clue.observedAt());
             memory.identified(clue);
         }
-        target = npc.level().getNearestEntity(
-            candidates, targetConditions, npc, npc.getX(), npc.getEyeY(), npc.getZ());
+        // Vanilla tests visibility before comparing distance. A farther candidate
+        // cannot replace a valid closer target, so defer the combat/visibility test.
+        double x = npc.getX(), y = npc.getEyeY(), z = npc.getZ();
+        double bestDistance = -1.0;
+        target = null;
+        for (LivingEntity candidate : candidates) {
+            double distance = candidate.distanceToSqr(x, y, z);
+            if ((bestDistance == -1.0 || distance < bestDistance) && targetConditions.test(npc, candidate)) {
+                bestDistance = distance;
+                target = candidate;
+            }
+        }
     }
 }

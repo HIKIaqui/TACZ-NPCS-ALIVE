@@ -2,6 +2,7 @@ package mod.cdv.tnpc.entity.goal;
 
 import java.util.EnumSet;
 import mod.cdv.tnpc.data.NpcBehaviorConfig;
+import mod.cdv.tnpc.data.NpcBehaviorConfig.CombatAiType;
 import mod.cdv.tnpc.data.NpcBehaviorConfig.SearchSettings;
 import mod.cdv.tnpc.entity.AutoGunOperator;
 import mod.cdv.tnpc.entity.ai.PlayerAlertMemory.Focus;
@@ -21,6 +22,9 @@ public final class InvestigatePlayerAlertGoal extends Goal {
     private long sweepStartedAt;
     private float sweepHeading;
     private boolean roaming;
+    private long retreatUntil;
+    private long nextRetreatPath;
+    private double retreatDistanceSqr;
 
     public InvestigatePlayerAlertGoal(AutoGunOperator npc) {
         this.npc = npc;
@@ -33,6 +37,10 @@ public final class InvestigatePlayerAlertGoal extends Goal {
 
         long now = npc.level().getGameTime();
         Focus current = npc.getPlayerAlert().focus(now);
+        if (NpcBehaviorConfig.combatAwarenessFor(npc.getTemplateId()).combatAiType() != CombatAiType.SEEKER) {
+            Focus lost = npc.getPlayerAlert().lostVisualFocus(now);
+            if (lost != null) return lost;
+        }
         // Even a loadout with a short alert timeout gets the full local search after arrival.
         if (current == null && now < searchEndsAt) current = activeFocus;
         return current == finishedFocus ? null : current;
@@ -46,8 +54,27 @@ public final class InvestigatePlayerAlertGoal extends Goal {
         Focus current = focus();
         if (current == null) return;
 
-        var search = NpcBehaviorConfig.combatAwarenessFor(npc.getTemplateId()).search();
+        var settings = NpcBehaviorConfig.combatAwarenessFor(npc.getTemplateId());
+        var search = settings.search();
         Vec3 anchor = current.destination();
+        if (settings.combatAiType() != CombatAiType.SEEKER) {
+            long now = npc.level().getGameTime();
+            boolean retreat = settings.combatAiType() == CombatAiType.HESITANT
+                && current == npc.getPlayerAlert().lostVisualFocus(now);
+            if (current != activeFocus) {
+                npc.getNavigation().stop();
+                activeFocus = current;
+                retreatUntil = now + Math.min(100, search.durationTicks());
+                nextRetreatPath = now;
+                if (retreat) {
+                    double distance = Math.sqrt(horizontalDistanceSqr(npc.position(), anchor)) + settings.retreatDistance();
+                    retreatDistanceSqr = distance * distance;
+                }
+            }
+            if (retreat) retreatFrom(anchor, settings.retreatDistance(), search.speed(), now);
+            lookAt(current.lookAt());
+            return;
+        }
         if (current != activeFocus) {
             npc.getNavigation().stop();
             activeFocus = current;
@@ -104,6 +131,29 @@ public final class InvestigatePlayerAlertGoal extends Goal {
         float yaw = sweepHeading + 90.0F * (sweptTicks / search.lookTicksPerDirection());
         Vec3 direction = Vec3.directionFromRotation(0.0F, yaw);
         lookAt(npc.getEyePosition().add(direction.scale(4.0)));
+    }
+
+    private void retreatFrom(Vec3 anchor, int distance, double speed, long now) {
+        double currentDistance = horizontalDistanceSqr(npc.position(), anchor);
+        if (now >= retreatUntil || currentDistance >= retreatDistanceSqr) {
+            npc.getNavigation().stop();
+            return;
+        }
+        if (!npc.getNavigation().isDone() || now < nextRetreatPath) return;
+        nextRetreatPath = now + 16;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            Vec3 point = LandRandomPos.getPosAway(npc, distance, 3, anchor);
+            if (point == null || !npc.level().hasChunkAt(BlockPos.containing(point))
+                || horizontalDistanceSqr(point, anchor) < currentDistance + 2) continue;
+            Path path = npc.getNavigation().createPath(BlockPos.containing(point), 0);
+            if (path != null && path.canReach() && npc.getNavigation().moveTo(path, speed)) return;
+        }
+    }
+
+    private static double horizontalDistanceSqr(Vec3 first, Vec3 second) {
+        double x = first.x - second.x;
+        double z = first.z - second.z;
+        return x * x + z * z;
     }
 
     private void startSweep(long now) {

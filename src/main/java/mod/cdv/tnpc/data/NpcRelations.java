@@ -34,9 +34,14 @@ public final class NpcRelations {
     }
     public static long mobValue(NPCTemplate first, Set<String> groups, String category) {
         // Specific configured entity factions override broad vanilla categories. Conflicts use the lowest value.
-        var matching = groups.stream().filter(g -> !g.equals(category) && first.relations().containsKey(g))
-            .mapToInt(g -> first.relations().get(g)).min();
-        return matching.isPresent() ? matching.getAsInt() : first.relations().getOrDefault(category,0);
+        var relations = first.relations();
+        Integer matching = null;
+        for (String group : groups) {
+            if (group.equals(category)) continue;
+            Integer value = relations.get(group);
+            if (value != null && (matching == null || value < matching)) matching = value;
+        }
+        return matching != null ? matching : relations.getOrDefault(category, 0);
     }
     public static boolean opposed(String a,NPCTemplate first,String b,NPCTemplate second) { return opposed(a,first,b,second,Set.of()); }
     public static boolean opposed(String a,NPCTemplate first,String b,NPCTemplate second,Set<String> groups) {

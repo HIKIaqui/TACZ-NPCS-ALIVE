@@ -36,25 +36,26 @@ public class AlertAlliesGoal extends TargetGoal {
         if (hearingRange <= 0) return false;
         this.allyConditions.range(hearingRange);
         AABB area = this.op.getBoundingBox().inflate(hearingRange, Math.min(8.0, hearingRange), hearingRange);
+        double followDistance = this.getFollowDistance();
+        if (perception.enabled()) followDistance = Math.min(followDistance, perception.alertRange());
+        double maxDistanceSqr = followDistance * followDistance;
         double nearestDistance = Double.MAX_VALUE;
-        for (LivingEntity ally : this.op.level().getNearbyEntities(LivingEntity.class, this.allyConditions, this.op, area)) {
-            if (ally == this.op || !this.op.isAlliedTo(ally)) continue;
+        for (LivingEntity ally : this.op.level().getEntitiesOfClass(LivingEntity.class, area,
+                entity -> entity != this.op && entity.getLastHurtByMob() != null)) {
             LivingEntity attacker = ally.getLastHurtByMob();
-            // Stealth targets use the delayed positional notice.
-            if (attacker instanceof Player || PlayerTargetVision.usesVisualTracking(this.op, attacker)) continue;
-            if (ally instanceof AutoGunOperator victim && attacker != null && victim.isAlliedTo(attacker)) continue;
             int damageAge = ally.tickCount - ally.getLastHurtByMobTimestamp();
-            if (damageAge < 0 || damageAge > DAMAGE_MEMORY_TICKS || attacker == this.op
-                || attacker == null || !mod.cdv.tnpc.companion.CompanionCombat.permits(this.op,attacker) || !attacker.isAlive() || this.op.isAlliedTo(attacker)
-                || !this.canAttack(attacker, ATTACKER_CONDITIONS)) continue;
+            if (damageAge < 0 || damageAge > DAMAGE_MEMORY_TICKS || attacker == this.op || attacker == null || !attacker.isAlive()
+                || attacker instanceof Player) continue;
             double distance = this.op.distanceToSqr(attacker);
-            double followDistance = perception.enabled()
-                ? Math.min(this.getFollowDistance(), perception.alertRange()) : this.getFollowDistance();
-            if (distance > followDistance * followDistance) continue;
-            if (distance < nearestDistance) {
-                nearestDistance = distance;
-                this.potentialTarget = attacker;
-            }
+            if (distance > maxDistanceSqr || !(distance < nearestDistance)) continue;
+            // Player and follower sightings use the delayed positional notice.
+            if (PlayerTargetVision.usesVisualTracking(this.op, attacker) || !this.op.isAlliedTo(ally)
+                || (ally instanceof AutoGunOperator victim && victim.isAlliedTo(attacker))
+                || !mod.cdv.tnpc.companion.CompanionCombat.permits(this.op, attacker)
+                || this.op.isAlliedTo(attacker) || !this.canAttack(attacker, ATTACKER_CONDITIONS)
+                || !this.allyConditions.test(this.op, ally)) continue;
+            nearestDistance = distance;
+            this.potentialTarget = attacker;
         }
         return this.potentialTarget != null;
     }

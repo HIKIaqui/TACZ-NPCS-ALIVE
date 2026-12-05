@@ -17,6 +17,10 @@ public final class NpcInventory {
     public NpcInventory(AutoGunOperator owner) { this.owner=owner; }
     private NpcInventoryConfig.Profile settings() { return NpcInventoryConfig.forLoadout(owner.getTemplateId()); }
     public List<ItemStack> cargoSnapshot() { return cargo.stream().filter(s->!s.isEmpty()).map(ItemStack::copy).toList(); }
+    public boolean hasCargo() {
+        for (ItemStack stack : cargo) if (!stack.isEmpty()) return true;
+        return false;
+    }
     public List<ItemStack> allItems() {
         List<ItemStack> all=new ArrayList<>(cargoSnapshot());
         for(EquipmentSlot slot:EquipmentSlot.values()) { var stack=owner.getItemBySlot(slot); if(!stack.isEmpty()) all.add(stack.copy()); }
@@ -92,8 +96,10 @@ public final class NpcInventory {
         return true;
     }
     public boolean canReplaceCargo(List<ItemStack> stacks) {
-        long size=stacks.stream().filter(s->!s.isEmpty()).count();
-        return size<=Math.max(settings().maxCargoSlots(),cargoSnapshot().size());
+        long limit = Math.max(settings().maxCargoSlots(), cargo.stream().filter(s -> !s.isEmpty()).count());
+        long size = 0;
+        for (ItemStack stack : stacks) if (!stack.isEmpty() && ++size > limit) return false;
+        return true;
     }
     /** Commit/restore only: callers validate physical transfers before replacing cargo. */
     public void replaceCargo(List<ItemStack> stacks) { cargo.clear(); for(var stack:stacks) if(!stack.isEmpty()) cargo.add(stack.copy()); }

@@ -132,6 +132,9 @@ implements IGunOperator {
     public void reload() {
     }
 
+    // TaCZ 1.2 also exposes player-driven ammo unloading. NPC AI never requests this action.
+    public void unloadAmmo() {}
+
     public void cancelReload() {
     }
 

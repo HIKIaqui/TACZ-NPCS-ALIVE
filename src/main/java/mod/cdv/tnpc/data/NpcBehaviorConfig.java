@@ -40,12 +40,16 @@ public final class NpcBehaviorConfig {
     public record AllyAlertSettings(double secondsPerBlock, boolean reportReacquisition, boolean transferOnHitKill) {}
     public record MinorRetaliationSettings(boolean enabled, double maxDamage, double oneSwingMaxDamage,
         int locateTicks, int attemptTicks, int swingIntervalTicks) {}
+    public enum CombatAiType { SEEKER, HESITANT, TACTICAL_SEEKER }
+
     public record CombatAwarenessSettings(VisionSettings vision, SearchSettings search,
-        AllyAlertSettings allyAlert, MinorRetaliationSettings minorRetaliation) {}
+        AllyAlertSettings allyAlert, MinorRetaliationSettings minorRetaliation,
+        CombatAiType combatAiType, int retreatDistance, int tacticalMaxWaitTicks) {}
 
     private static final CombatAwarenessSettings BUILTIN_AWARENESS = new CombatAwarenessSettings(
         new VisionSettings(true, true, 120, 0.5, 10), new SearchSettings(200, 6, 1.35, 6),
-        new AllyAlertSettings(0.3, true, true), new MinorRetaliationSettings(true, 5, 2.5, 100, 100, 12));
+        new AllyAlertSettings(0.3, true, true), new MinorRetaliationSettings(true, 5, 2.5, 100, 100, 12),
+        CombatAiType.SEEKER, 10, 160);
 
     public record CampfireSettings(boolean useAsRestPoi, boolean canCreate, boolean canLight,
         int creationCooldownTicks, int buildDurationTicks, int igniteDurationTicks, boolean requireSky) {}
@@ -189,7 +193,17 @@ public final class NpcBehaviorConfig {
             || !validDuration(retaliation.locateTicks()) || !validDuration(retaliation.attemptTicks())
             || !validDuration(retaliation.swingIntervalTicks()))
             throw new IllegalArgumentException("Invalid combatAwareness.minorRetaliation settings: " + retaliation);
-        return new CombatAwarenessSettings(vision, search, allyAlert, retaliation);
+        CombatAiType type = root.has("combatAiType") ? switch (root.get("combatAiType").getAsString()) {
+            case "seeker" -> CombatAiType.SEEKER;
+            case "hesitant" -> CombatAiType.HESITANT;
+            case "tactical_seeker" -> CombatAiType.TACTICAL_SEEKER;
+            default -> throw new IllegalArgumentException("Unknown combatAwareness.combatAiType");
+        } : fallback.combatAiType();
+        int retreatDistance = integer(root, "retreatDistance", fallback.retreatDistance());
+        int tacticalMaxWaitTicks = integer(root, "tacticalMaxWaitTicks", fallback.tacticalMaxWaitTicks());
+        if (retreatDistance < 2 || retreatDistance > 24 || !validDuration(tacticalMaxWaitTicks))
+            throw new IllegalArgumentException("Invalid retreat distance or tactical wait time");
+        return new CombatAwarenessSettings(vision, search, allyAlert, retaliation, type, retreatDistance, tacticalMaxWaitTicks);
     }
 
     private static JsonObject section(JsonObject root, String name) {

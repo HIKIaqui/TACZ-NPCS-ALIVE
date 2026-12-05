@@ -34,20 +34,22 @@ public final class NpcItemActions {
         return !from.level().isClientSide && from.level() == to.level() && from != to && from.isAlive() && to.isAlive()
             && from.getTarget() == null && to.getTarget() == null && !from.isOnAlert() && !to.isOnAlert()
             && !from.isOnFire() && !to.isOnFire()
-            && from.isAlliedTo(to) && to.isAlliedTo(from) && from.distanceToSqr(to) <= 36
-            && from.getSensing().hasLineOfSight(to)
+            && from.distanceToSqr(to) <= 36
             && NpcInventoryConfig.forLoadout(from.getTemplateId()).shareItems()
-            && NpcInventoryConfig.forLoadout(to.getTemplateId()).shareItems();
+            && NpcInventoryConfig.forLoadout(to.getTemplateId()).shareItems()
+            && from.isAlliedTo(to) && to.isAlliedTo(from) && from.getSensing().hasLineOfSight(to);
     }
     private static boolean transfer(AutoGunOperator from, AutoGunOperator to) {
-        var sender = InventoryExchange.copy(from.getNpcInventory().cargoSnapshot());
+        // The snapshot already owns its item stacks; only its structure is immutable.
+        var sender = from.getNpcInventory().cargoSnapshot();
         var receiver = to.getNpcInventory().cargoSnapshot();
         long countA = sender.stream().mapToLong(s -> s.getCount()).sum();
         long countB = receiver.stream().mapToLong(s -> s.getCount()).sum();
         if (countA <= countB + 1 || sender.isEmpty()) return false;
-        var candidates=sender.stream().filter(s -> !s.isEmpty()
-            && !NpcInventoryConfig.forLoadout(from.getTemplateId()).protectedItem(s)
-            && NpcInventoryConfig.forLoadout(to.getTemplateId()).interested(s)).toList();
+        var fromSettings = NpcInventoryConfig.forLoadout(from.getTemplateId());
+        var toSettings = NpcInventoryConfig.forLoadout(to.getTemplateId());
+        var candidates = sender.stream().filter(s -> !s.isEmpty() && !fromSettings.protectedItem(s)
+            && toSettings.interested(s)).toList();
         if(candidates.isEmpty()) return false;
         var stack=candidates.get(from.getRandom().nextInt(candidates.size()));
         if(to.getNpcInventory().insert(stack.copyWithCount(1))!=1) return false;

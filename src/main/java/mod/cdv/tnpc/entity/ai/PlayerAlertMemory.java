@@ -22,7 +22,10 @@ public final class PlayerAlertMemory {
     }
 
     private Focus focus;
-    private Focus lastSighting;
+    private Vec3 lastSeenFeet;
+    private double lastSeenEyeX, lastSeenEyeY, lastSeenEyeZ;
+    private long lastSeenAt;
+    private Focus lostVisualFocus;
     private Focus identifiedFocus;
     private Notice pendingNotice;
     private long sendAt;
@@ -44,14 +47,32 @@ public final class PlayerAlertMemory {
     }
 
     public void sawPlayer(Vec3 feet, Vec3 eyes, long now, int duration) {
-        lastSighting = new Focus(eyes, feet, now, now + duration);
+        sawPlayer(feet, eyes.y, now);
+        lastSeenEyeX = eyes.x;
+        lastSeenEyeZ = eyes.z;
+    }
+
+    public void sawPlayer(Vec3 feet, double eyeY, long now) {
+        lostVisualFocus = null;
+        lastSeenFeet = feet;
+        lastSeenEyeX = feet.x;
+        lastSeenEyeY = eyeY;
+        lastSeenEyeZ = feet.z;
+        lastSeenAt = now;
     }
 
     public void lostPlayer(long now, int duration) {
-        if (lastSighting != null) {
-            focus = new Focus(lastSighting.lookAt(), lastSighting.destination(), lastSighting.observedAt(), now + duration);
+        if (lastSeenFeet != null) {
+            Vec3 eyes = new Vec3(lastSeenEyeX, lastSeenEyeY, lastSeenEyeZ);
+            lostVisualFocus = new Focus(eyes, lastSeenFeet, lastSeenAt, now + duration);
+            focus = lostVisualFocus;
         }
-        lastSighting = null;
+        lastSeenFeet = null;
+    }
+
+    @Nullable
+    public Focus lostVisualFocus(long now) {
+        return lostVisualFocus != null && now < lostVisualFocus.expiresAt() ? lostVisualFocus : null;
     }
 
     public boolean hasRecentDirectHit(long now) {

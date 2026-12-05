@@ -190,6 +190,31 @@ Quando chega ao ponto de descanso, o NPC faz uma primeira checagem de manutenç�
 
 Use `loadouts.<id>.rest` para mudar essas opções por loadout. Cada campo omitido herda a configuração global.
 
+### Perfis de IA de combate
+
+Configure `combatAwareness.combatAiType` no arquivo `tacznpc_behavior.json`. O padrão para configurações antigas e para loadouts sem ajuste próprio é `seeker`.
+
+| Tipo | Comportamento |
+|---|---|
+| `seeker` | Mantém o comportamento padrão. Ao perder um alvo pelo sistema de visão, vai ao último ponto visto e procura ao redor. |
+| `hesitant` | Combate com contato visual. Quando perde o alvo, recua a partir do último ponto visto e o vigia. O recuo é interrompido se o NPC reencontrar o alvo. Um aviso sem contato visual faz o NPC olhar para a origem. |
+| `tactical_seeker` | O primeiro observador coordena até dois aliados com o mesmo perfil dentro de `perception.allyAlertRadius`. A ponta usa os avistamentos para avaliar se o alvo está na mesma área. Quando ele se desloca, um aliado busca um caminho lateral e o outro pode tentar interceptá-lo a partir dos dois últimos pontos avistados. |
+
+Se o alvo permanece na mesma área, a ponta espera enquanto houver uma saída livre. A área aparentemente fechada ou com as saídas cobertas libera o avanço conjunto. Ao perder o contato momentaneamente, a ponta fica onde está, olhando para a última posição conhecida. Cada aliado recebe as posições com o atraso de `allyAlert.secondsPerBlock`. Cada NPC ainda precisa confirmar o alvo com a própria visão.
+
+A análise de saídas é limitada ao terreno navegável perto do último avistamento. Rotas largas demais ou que saem do terreno carregado ficam sem confirmação. Um aliado só cobre uma saída depois de chegar ao posto. `combatAwareness.retreatDistance` define o afastamento desejado do `hesitant` em blocos, com padrão de 10. `combatAwareness.tacticalMaxWaitTicks` define quando a ponta reavalia postos ainda descobertos, com padrão de 160 ticks. A espera não libera um avanço contra uma saída ainda livre.
+
+Exemplo de ajuste para dois loadouts.
+
+```json
+{
+  "loadouts": {
+    "survivor": { "combatAwareness": { "combatAiType": "hesitant" } },
+    "military": { "combatAwareness": { "combatAiType": "tactical_seeker" } }
+  }
+}
+```
+
 ### Furtividade e reação ao combate
 
 Cada opção em `combatAwareness` também é aceita em `loadouts.<id>.combatAwareness`. Campos omitidos no loadout usam os valores globais.

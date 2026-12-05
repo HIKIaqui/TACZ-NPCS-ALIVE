@@ -28,7 +28,6 @@ import com.tacz.guns.resource.modifier.AttachmentCacheProperty;
 import com.tacz.guns.resource.modifier.AttachmentPropertyManager;
 import com.tacz.guns.resource.pojo.data.attachment.MeleeData;
 import com.tacz.guns.resource.pojo.data.gun.Bolt;
-import com.tacz.guns.resource.pojo.data.gun.BulletData;
 import com.tacz.guns.resource.pojo.data.gun.GunData;
 import com.tacz.guns.resource.pojo.data.gun.GunDefaultMeleeData;
 import com.tacz.guns.util.AttachmentDataUtils;
@@ -36,11 +35,15 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
 import mod.cdv.tnpc.data.NPCTemplate;
+import mod.cdv.tnpc.data.NpcBehaviorConfig;
+import mod.cdv.tnpc.data.NpcBehaviorConfig.CombatAiType;
 import mod.cdv.tnpc.data.TemplateDataManager;
 import mod.cdv.tnpc.entity.ai.PlayerAlertMemory;
 import mod.cdv.tnpc.entity.ai.PlayerTargetVision;
+import mod.cdv.tnpc.entity.ai.TacticalCombat;
 import mod.cdv.tnpc.entity.goal.AlertAlliesGoal;
 import mod.cdv.tnpc.entity.goal.RestAtPoiGoal;
+import mod.cdv.tnpc.entity.goal.TacticalMovementGoal;
 import mod.cdv.tnpc.entity.goal.AlertEnemiesGoal;
 import mod.cdv.tnpc.entity.goal.FireAtNearestTargetGoal;
 import mod.cdv.tnpc.entity.goal.InvestigatePlayerAlertGoal;
@@ -96,6 +99,9 @@ implements IGunOperator {
     public static final EntityType<AutoGunOperator> NPC_TYPE = EntityType.Builder.of(AutoGunOperator::new, (MobCategory)MobCategory.MISC).sized(0.75f, 1.85f).build("npc");
     public FireAtNearestTargetGoal<AutoGunOperator> fireAtNearestTargetGoal;
     private final mod.cdv.tnpc.entity.ai.DamageEscapeMemory damageEscape = new mod.cdv.tnpc.entity.ai.DamageEscapeMemory();
+    private final TacticalCombat tacticalCombat = new TacticalCombat(this);
+    public TacticalCombat getTacticalCombat() { return this.tacticalCombat; }
+
     private final mod.cdv.tnpc.entity.ai.NpcAwareness awareness = new mod.cdv.tnpc.entity.ai.NpcAwareness();
     private final PlayerAlertMemory playerAlert = new PlayerAlertMemory();
     private java.util.UUID lostVisualTargetId;
@@ -186,6 +192,7 @@ implements IGunOperator {
         // Movement and look locks belong to ONE selector. Lower numbers win.
         this.goalSelector.addGoal(0, new FloatGoal(this));
         this.goalSelector.addGoal(2, new mod.cdv.tnpc.entity.goal.EscapeUnknownDamageGoal(this));
+        this.goalSelector.addGoal(4, new TacticalMovementGoal(this));
         this.goalSelector.addGoal(4, new AvoidWhileReloadingGoal(this, 12.0f, 1.25));
         this.goalSelector.addGoal(5, this.fireAtNearestTargetGoal);
         this.goalSelector.addGoal(6, new MeleeAttackGoal(this, 1.0, false) {
@@ -457,9 +464,7 @@ implements IGunOperator {
         if (other instanceof AutoGunOperator npc)
             return mod.cdv.tnpc.data.NpcRelations.value(this.templateId, this.relationshipTemplate(),
                 npc.templateId, npc.relationshipTemplate(), java.util.Set.of());
-        return mod.cdv.tnpc.data.NpcRelations.mobValue(this.relationshipTemplate(),
-            mod.cdv.tnpc.data.NpcRelations.entityGroups(other.getType(), TemplateDataManager.FACTIONS),
-            other.getType().getCategory().getName());
+        return TemplateDataManager.mobRelation(this.relationshipTemplate(), other.getType());
     }
     public boolean isAlliedTo(LivingEntity other) {
         return other != null && (other == this || mod.cdv.tnpc.reputation.ReputationConfig.settings().allied(relationTo(other)));
@@ -468,6 +473,10 @@ implements IGunOperator {
         if (other == null || other == this) return false;
         var settings = ReputationConfig.settings();
         long relation = relationTo(other);
+        return isOpposedTo(other, relation, settings);
+    }
+
+    private boolean isOpposedTo(LivingEntity other, long relation, ReputationConfig.Settings settings) {
         return settings.hostile(relation) || (other instanceof ServerPlayer player && this.template != null
             && !settings.allied(relation) && FactionExposure.isExposed(player, getFactionId()));
     }
@@ -531,7 +540,16 @@ implements IGunOperator {
     private boolean relationshipTargetWasHostile;
     public void refreshRelationshipTarget() {
         LivingEntity target = getTarget();
-        if (target != null && (isAlliedTo(target) || (relationshipTargetWasHostile && !isOpposedTo(target)))) setTarget(null);
+        if (target == null) return;
+        if (target == this) {
+            setTarget(null);
+            return;
+        }
+        var settings = ReputationConfig.settings();
+        long relation = relationTo(target);
+        if (settings.allied(relation) || (relationshipTargetWasHostile && !isOpposedTo(target, relation, settings))) {
+            setTarget(null);
+        }
     }
     @Override
     protected void customServerAiStep() {
@@ -545,15 +563,16 @@ implements IGunOperator {
     }
 
     private void rememberTargetSighting(LivingEntity target, long now) {
-        this.playerAlert.sawPlayer(target.position(), target.getEyePosition(), now, playerAlertDuration());
+        this.playerAlert.sawPlayer(target.position(), target.getEyeY(), now);
     }
 
-    private void updateVisualTarget(long now) {
+    @Nullable
+    private LivingEntity updateVisualTarget(long now, CombatAiType type) {
         LivingEntity target = this.getTarget();
-        if (!PlayerTargetVision.usesVisualTracking(this, target)) return;
+        if (target == null || (type == CombatAiType.SEEKER && !PlayerTargetVision.usesVisualTracking(this, target))) return null;
         if (PlayerTargetVision.valid(this, target) && this.hasLineOfSight(target)) {
             this.rememberTargetSighting(target, now);
-            return;
+            return target;
         }
 
         // Run before goal selection so movement never uses the live position of a hidden target.
@@ -564,6 +583,7 @@ implements IGunOperator {
             this.lostVisualTargetId = target.getUUID();
             this.becomeAlert();
         }
+        return null;
     }
 
     public void tick() {
@@ -574,13 +594,17 @@ implements IGunOperator {
         if (!this.level().isClientSide && this.isAlive()) {
             long now = this.level().getGameTime();
             this.minorRetaliation.expireUnseenHits(now);
-            this.updateVisualTarget(now);
+            var type = NpcBehaviorConfig.combatAwarenessFor(this.templateId).combatAiType();
+            LivingEntity observed = this.updateVisualTarget(now, type);
+            if (type == CombatAiType.TACTICAL_SEEKER || this.tacticalCombat.active()) {
+                this.tacticalCombat.tick(observed, now, type);
+            }
             PlayerCombatAlerts.tick(this, now);
             if (this.getTarget() != null || this.isOnFire()) this.becomeAlert();
         }
         super.tick();
         this.onTickServerSide();
-        if (this.hasMelee() && (this.getTarget()==null || mod.cdv.tnpc.companion.CompanionCombat.permits(this,this.getTarget()))) {
+        if ((this.getTarget() != null || this.meleeCooldown != 0) && this.hasMelee() && (this.getTarget()==null || mod.cdv.tnpc.companion.CompanionCombat.permits(this,this.getTarget()))) {
             if (this.getTarget() != null && this.distanceToSqr((Entity)this.getTarget()) <= 4.0) {
                 this.lookAt((Entity)this.getTarget(), 15.0f, 15.0f);
             }
@@ -721,10 +745,12 @@ implements IGunOperator {
     }
 
     public GunTabType heldGunType() {
-        ModernKineticGunItem gun;
-        Object object = this.getMainHandItem().getItem();
-        if (object instanceof ModernKineticGunItem && TimelessAPI.getCommonGunIndex((ResourceLocation)(gun = (ModernKineticGunItem)object).getGunId(this.getMainHandItem())).isPresent()) {
-            return switch (((CommonGunIndex)TimelessAPI.getCommonGunIndex((ResourceLocation)gun.getGunId(this.getMainHandItem())).get()).getType()) {
+        ItemStack stack = this.getMainHandItem();
+        if (stack.getItem() instanceof ModernKineticGunItem gun) {
+            var index = TimelessAPI.getCommonGunIndex(gun.getGunId(stack));
+            if (index.isEmpty()) return GunTabType.PISTOL;
+            String type = index.get().getType();
+            return switch (type) {
                 case "pistol" -> GunTabType.PISTOL;
                 case "rifle" -> GunTabType.RIFLE;
                 case "sniper" -> GunTabType.SNIPER;
@@ -732,7 +758,7 @@ implements IGunOperator {
                 case "rpg" -> GunTabType.RPG;
                 case "shotgun" -> GunTabType.SHOTGUN;
                 case "mg" -> GunTabType.MG;
-                default -> throw new IllegalStateException("Unexpected value: " + ((CommonGunIndex)TimelessAPI.getCommonGunIndex((ResourceLocation)gun.getGunId(this.getMainHandItem())).get()).getType());
+                default -> throw new IllegalStateException("Unexpected value: " + type);
             };
         }
         return GunTabType.PISTOL;
@@ -926,6 +952,9 @@ implements IGunOperator {
         this.tacz$bolt.bolt();
     }
 
+    // TaCZ 1.2 also exposes player-driven ammo unloading. NPC AI never requests this action.
+    public void unloadAmmo() {}
+
     public void cancelReload() {
         this.tacz$reload.cancelReload();
     }
@@ -972,7 +1001,6 @@ implements IGunOperator {
         if (!this.level().isClientSide()) {
             Item item = this.getMainHandItem().getItem();
             if (item instanceof ModernKineticGunItem) {
-                Optional gunIndexOptional;
                 ModernKineticGunItem gun = (ModernKineticGunItem)item;
                 if (!this.drawn) {
                     this.draw(() -> ((AutoGunOperator)this).getMainHandItem());
@@ -980,10 +1008,9 @@ implements IGunOperator {
                 ItemStack gunItem = this.getMainHandItem();
                 ResourceLocation gunId = gun.getGunId(gunItem);
                 IGun iGun = IGun.getIGunOrNull((ItemStack)gunItem);
-                AutoGunOperator shooter = this;
-                if (iGun != null && (gunIndexOptional = TimelessAPI.getCommonGunIndex((ResourceLocation)gunId)).isPresent()) {
-                    CommonGunIndex gunIndex = (CommonGunIndex)gunIndexOptional.get();
-                    BulletData bulletData = gunIndex.getBulletData();
+                var gunIndexOptional = iGun != null ? TimelessAPI.getCommonGunIndex(gunId) : Optional.<CommonGunIndex>empty();
+                if (gunIndexOptional.isPresent()) {
+                    CommonGunIndex gunIndex = gunIndexOptional.get();
                     GunData gunData = gunIndex.getGunData();
                     AttachmentCacheProperty property = new AttachmentCacheProperty();
                     property.eval(this.getMainHandItem(), gunData);
