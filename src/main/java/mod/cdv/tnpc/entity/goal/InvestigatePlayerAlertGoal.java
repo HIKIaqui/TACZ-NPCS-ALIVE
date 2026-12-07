@@ -6,7 +6,9 @@ import mod.cdv.tnpc.data.NpcBehaviorConfig.CombatAiType;
 import mod.cdv.tnpc.data.NpcBehaviorConfig.SearchSettings;
 import mod.cdv.tnpc.entity.AutoGunOperator;
 import mod.cdv.tnpc.entity.ai.PlayerAlertMemory.Focus;
+import mod.cdv.tnpc.entity.ai.TacticalArea;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.util.LandRandomPos;
 import net.minecraft.world.level.pathfinder.Path;
@@ -36,6 +38,8 @@ public final class InvestigatePlayerAlertGoal extends Goal {
         if (!npc.isAlive() || npc.getTarget() != null) return null;
 
         long now = npc.level().getGameTime();
+        Focus tactical = npc.getTacticalCombat().searchFocus();
+        if (tactical != null) return tactical;
         Focus current = npc.getPlayerAlert().focus(now);
         if (NpcBehaviorConfig.combatAwarenessFor(npc.getTemplateId()).combatAiType() != CombatAiType.SEEKER) {
             Focus lost = npc.getPlayerAlert().lostVisualFocus(now);
@@ -57,7 +61,8 @@ public final class InvestigatePlayerAlertGoal extends Goal {
         var settings = NpcBehaviorConfig.combatAwarenessFor(npc.getTemplateId());
         var search = settings.search();
         Vec3 anchor = current.destination();
-        if (settings.combatAiType() != CombatAiType.SEEKER) {
+        boolean tacticalSearch = current == npc.getTacticalCombat().searchFocus();
+        if (settings.combatAiType() != CombatAiType.SEEKER && !tacticalSearch) {
             long now = npc.level().getGameTime();
             boolean retreat = settings.combatAiType() == CombatAiType.HESITANT
                 && current == npc.getPlayerAlert().lostVisualFocus(now);
@@ -82,7 +87,8 @@ public final class InvestigatePlayerAlertGoal extends Goal {
             roaming = false;
             if (anchor != null && !npc.blockPosition().equals(BlockPos.containing(anchor))
                 && npc.level().hasChunkAt(BlockPos.containing(anchor))) {
-                npc.getNavigation().moveTo(anchor.x, anchor.y, anchor.z, search.speed());
+                if (tacticalSearch) approachTacticalSearch(anchor, search);
+                else npc.getNavigation().moveTo(anchor.x, anchor.y, anchor.z, search.speed());
             }
         }
 
@@ -93,10 +99,12 @@ public final class InvestigatePlayerAlertGoal extends Goal {
 
         long now = npc.level().getGameTime();
         if (searchEndsAt == 0) {
-            if (!npc.getNavigation().isDone()) {
+            if (!npc.getNavigation().isDone()
+                && (!tacticalSearch || now < current.expiresAt() - search.durationTicks())) {
                 lookAt(current.lookAt());
                 return;
             }
+            if (tacticalSearch) npc.getNavigation().stop();
             searchEndsAt = now + search.durationTicks();
             npc.becomeAlertFor(search.durationTicks());
             startSweep(now);
@@ -105,6 +113,7 @@ public final class InvestigatePlayerAlertGoal extends Goal {
         if (now >= searchEndsAt) {
             finishedFocus = current;
             npc.getNavigation().stop();
+            if (tacticalSearch) npc.getTacticalCombat().finishSearch(current);
             return;
         }
 
@@ -131,6 +140,20 @@ public final class InvestigatePlayerAlertGoal extends Goal {
         float yaw = sweepHeading + 90.0F * (sweptTicks / search.lookTicksPerDirection());
         Vec3 direction = Vec3.directionFromRotation(0.0F, yaw);
         lookAt(npc.getEyePosition().add(direction.scale(4.0)));
+    }
+
+    private void approachTacticalSearch(Vec3 anchor, SearchSettings search) {
+        if (!(npc.level() instanceof ServerLevel level)) return;
+        BlockPos lastSeen = BlockPos.containing(anchor);
+        int radius = Math.min(2, search.radius());
+        int attempts = 0;
+        for (BlockPos pos : BlockPos.withinManhattan(lastSeen, radius, radius, radius)) {
+            if (!pos.equals(lastSeen) && (!withinSearchRadius(anchor, Vec3.atBottomCenterOf(pos), search.radius())
+                || TacticalArea.classify(level, pos) != TacticalArea.Cell.WALKABLE)) continue;
+            Path path = npc.getNavigation().createPath(pos, 0);
+            if (path != null && path.canReach() && npc.getNavigation().moveTo(path, search.speed())) return;
+            if (++attempts >= 4) break;
+        }
     }
 
     private void retreatFrom(Vec3 anchor, int distance, double speed, long now) {

@@ -208,7 +208,16 @@ implements IGunOperator {
 
             @Override
             protected boolean canPerformAttack(LivingEntity entity) {
-                return !fireAtNearestTargetGoal.isHoldingGun() && mod.cdv.tnpc.companion.CompanionCombat.permits(AutoGunOperator.this,entity) && super.canPerformAttack(entity);
+                return !fireAtNearestTargetGoal.isHoldingGun()
+                    && tacticalCombat.maySwing(level().getGameTime())
+                    && mod.cdv.tnpc.companion.CompanionCombat.permits(AutoGunOperator.this, entity)
+                    && super.canPerformAttack(entity);
+            }
+
+            @Override
+            protected void resetAttackCooldown() {
+                super.resetAttackCooldown();
+                if (tacticalCombat.active()) tacticalCombat.swungInMelee(level().getGameTime(), getAttackInterval());
             }
         });
         this.goalSelector.addGoal(1, new mod.cdv.tnpc.entity.goal.ConversationGoal(this));
@@ -383,7 +392,8 @@ implements IGunOperator {
                     && this.playerAlert.focus(now) != null;
                 this.lostVisualTargetId = null;
                 this.rememberTargetSighting(tracked, now);
-                if (reacquired) {
+                boolean tactical = NpcBehaviorConfig.combatAwarenessFor(this.templateId).combatAiType() == CombatAiType.TACTICAL_SEEKER;
+                if (reacquired || tactical) {
                     PlayerCombatAlerts.reportSighting(this,
                         new PlayerAlertMemory.Notice(tracked.getEyePosition(), now, tracked.position()));
                 }

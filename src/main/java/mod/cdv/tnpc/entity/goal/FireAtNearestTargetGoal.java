@@ -78,9 +78,13 @@ extends Goal {
 
     public void stop() {
         super.stop();
-        this.mob.setAggressive(false);
         // Stopping movement must not erase the target selected by targetSelector.
         this.mob.getNavigation().stop();
+        stopFiring();
+    }
+
+    void stopFiring() {
+        this.mob.setAggressive(false);
         this.seeTime = 0;
         this.updatePathDelay = 0;
         this.lastResult = ShootResult.NOT_GUN;
@@ -92,9 +96,17 @@ extends Goal {
     }
 
     public void tick() {
+        tick(true);
+    }
+
+    // TacticalMovementGoal has checked canUse and owns the navigation.
+    void tickWithTacticalMovement() {
+        tick(false);
+    }
+
+    private void tick(boolean controlMovement) {
         LivingEntity livingentity = this.mob.getTarget();
-        if (this.isValidTarget()) {
-            boolean flag2;
+        if (controlMovement ? this.isValidTarget() : livingentity != null) {
             double d0;
             boolean flag1;
             this.panicPath = null;
@@ -123,17 +135,18 @@ extends Goal {
             } else if (d0 < (double)(this.attackRadiusSqr * 0.25f)) {
                 this.strafingBackwards = true;
             }
-            double approachRadiusSqr = mob.getTacticalCombat().advancingOn(livingentity) ? 16.0 : this.attackRadiusSqr;
-            boolean bl3 = flag2 = (d0 > approachRadiusSqr || this.seeTime < 5) && this.attackDelay <= 0;
-            if (flag2) {
-                --this.updatePathDelay;
-                if (this.updatePathDelay <= 0) {
-                    this.mob.getNavigation().moveTo((Entity)livingentity, this.canRun() ? this.speedModifier : this.speedModifier * (double)0.8f);
-                    this.updatePathDelay = PATHFINDING_DELAY_RANGE.sample(this.mob.getRandom());
+            if (controlMovement) {
+                double approachRadiusSqr = mob.getTacticalCombat().advancingOn(livingentity) ? 16.0 : this.attackRadiusSqr;
+                if ((d0 > approachRadiusSqr || this.seeTime < 5) && this.attackDelay <= 0) {
+                    --this.updatePathDelay;
+                    if (this.updatePathDelay <= 0) {
+                        this.mob.getNavigation().moveTo((Entity)livingentity, this.canRun() ? this.speedModifier : this.speedModifier * (double)0.8f);
+                        this.updatePathDelay = PATHFINDING_DELAY_RANGE.sample(this.mob.getRandom());
+                    }
+                } else {
+                    this.updatePathDelay = 0;
+                    this.mob.getNavigation().stop();
                 }
-            } else {
-                this.updatePathDelay = 0;
-                this.mob.getNavigation().stop();
             }
             if (this.mob.isWithinMeleeAttackRange(livingentity) && this.mob.hasMelee()) {
                 return;
