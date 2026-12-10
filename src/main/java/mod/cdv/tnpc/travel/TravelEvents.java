@@ -13,11 +13,14 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 public final class TravelEvents {
     private boolean stopping;
-    @SubscribeEvent public void starting(ServerStartingEvent event) { stopping = false; NpcTravel.reset(); }
+    @SubscribeEvent public void starting(ServerStartingEvent event) { stopping = false; NpcTravel.reset(); BiomeDestinations.reset(); }
     @SubscribeEvent public void stopping(ServerStoppingEvent event) { stopping = true; }
-    @SubscribeEvent public void stopped(ServerStoppedEvent event) { NpcTravel.reset(); }
+    @SubscribeEvent public void stopped(ServerStoppedEvent event) { NpcTravel.reset(); BiomeDestinations.reset(); }
     @SubscribeEvent public void tick(ServerTickEvent.Post event) {
-        if (!stopping) NpcTravel.tick(event.getServer());
+        if (!stopping) {
+            BiomeDestinations.tick(event.getServer());
+            NpcTravel.tick(event.getServer());
+        }
     }
     @SubscribeEvent(priority = EventPriority.HIGHEST) public void join(EntityJoinLevelEvent event) {
         if (event.getLevel() instanceof ServerLevel level && event.getEntity() instanceof AutoGunOperator npc
@@ -25,9 +28,10 @@ public final class TravelEvents {
     }
     @SubscribeEvent public void leave(EntityLeaveLevelEvent event) {
         if (!(event.getLevel() instanceof ServerLevel level) || !(event.getEntity() instanceof AutoGunOperator npc)) return;
+        BiomeDestinations.forget(npc.getUUID());
         if (!stopping && npc.getRemovalReason() == Entity.RemovalReason.UNLOADED_TO_CHUNK) {
             // Commit a travel intention while the complete entity data is still available.
-            if (mod.cdv.tnpc.offline.OfflineEvents.claimAttempt(level.getServer())) NpcTravel.depart(npc, level, true);
+            NpcTravel.onUnload(npc, level);
         } else NpcTravel.removed(npc, level);
     }
     @SubscribeEvent(priority = EventPriority.LOWEST) public void death(LivingDeathEvent event) {

@@ -1,37 +1,68 @@
-# Viagens offline — revisão experimental
+# Viagens e missões diárias
 
-Esta revisão acrescenta `move` à carteira existente e um registro mundial
-`tacznpcs_travel` em SavedData do Overworld. A funcionalidade começa **desativada**.
-O build e os testes descritos abaixo passaram. Mantenha o primeiro teste em uma cópia do mundo.
+O registro de viagens `tacznpcs_travel` fica nos dados do Overworld. A opção
+`enabled` em `config/tacznpc_travel.json` controla as viagens e começa desligada.
+O perfil offline e a ação `move` do loadout também precisam estar habilitados.
 
-## Comportamento
+## Viagens para biomas
 
-- Um NPC com missão ativa pode partir fora da observação dos jogadores. Há uma
-  tentativa na descarga normal da entidade e também a ação ponderada `move`
-  quando ele possui saldo offline. Combate, alerta, fogo, conversa, passageiros,
-  montaria, coleira e o intervalo após uma chegada impedem a partida.
-- O registro preserva uma serialização completa do NPC. Não há entidade substituta
-  tickando, caminho simulado, tickets de chunks ou busca `locate`.
-- A cada passagem, uma fila circular processa um número limitado de registros e
-  amostra posições em chunks já carregadas em torno dos jogadores. A fila não
-  recomeça quando outro NPC parte; recibos de mortos saem da fila.
-- Biomas, estruturas e POIs usam as condições da missão existente, incluindo
-  exclusões, dimensão e distância mínima desde a origem da missão. Estruturas cujo
-  início está descarregado e consultas de POI incompletas ficam pendentes.
-- A distância cobrada é horizontal e em linha reta desde a posição de partida:
-  `ceil(distância / blocksPerPoint * move.cost * ticksPerPoint)` ticks, mínimo 1.
-  O saldo, incluindo o tempo offline desde a partida e créditos administrativos,
-  é calculado sob demanda. Só a chegada cobra o percurso; tentativas falhas não.
-- A chegada usa chão firme, espaço livre, área carregada com entidades prontas,
-  exclusão de jogadores e teste de visibilidade. Sem posição válida, aguarda.
-- A conclusão, XP, vida máxima e próxima missão usam `NpcQuests.check`. O snapshot
-  de chegada inclui pagamento e recompensa antes da admissão da entidade.
-- UUID e geração identificam a cópia autorizada. Cópias antigas da origem são
-  recusadas ao entrar. Recibos permanecem no registro para reconhecer cópias
-  antigas após reiniciar. Recuperação espera terreno, armazenamento de entidades
-  e simulação prontos; uma chunk de terreno carregada sozinha não prova ausência.
-- O comando de retorno exige a origem carregada, segura e fora de observação.
-  Missões removidas ou desativadas também tentam retornar à origem.
+- Cada NPC tem uma rodada automática por amanhecer do Overworld. O primeiro
+  exame depois que ele carrega no dia é suficiente. Uma missão em andamento pode
+  atravessar vários dias. Concluir a missão deixa o próximo sorteio para o dia
+  seguinte. O dia da rodada acompanha o NPC no NBT.
+- Com viagens habilitadas, o NPC escolhe a missão de bioma e resolve seu
+  destino antes de confirmar a atribuição. Ele percorre o cache na ordem em que
+  aparece no save e aceita a primeira posição que bate com o objetivo, a
+  dimensão, as distâncias da missão e o raio de 1000 blocos.
+- Se a posição faltar, o servidor enfileira uma busca pelo bioma mais próximo.
+  O trabalho usa o gerador de biomas, com no máximo uma busca a cada 20 ticks
+  do mundo. Se falhar ou o resultado ficar fora das distâncias permitidas,
+  outra missão elegível pode ser escolhida na mesma rodada.
+- O cache `tacznpcs_biome_destinations` guarda até 128 posições em todo o
+  mundo. Cada escolha soma um uso. Quando enche, substitui a entrada menos
+  usada, com desempate pela primeira posição na lista. O destino já escolhido
+  fica salvo na missão.
+- O NPC anda em direção ao destino enquanto estiver carregado. Durante um
+  descarregamento normal da entidade, o scheduler guarda seu UUID, estado e
+  destino. Quando a chunk do destino estiver pronta para entidades, ele tenta
+  reaparecer num ponto próximo e seguro que ainda cumpra a missão. A chegada
+  com destino fixo dispensa saldo offline e permite jogadores por perto.
+- Os recibos do registro rejeitam cópias antigas da origem. A chegada calcula
+  o XP antes de inserir o NPC, para restaurar o mesmo estado se precisar tentar
+  a inserção novamente.
+
+## Distâncias por bioma
+
+`config/tacznpc_travel_biomes.json` aceita IDs e tags. O mod preenche chaves
+faltantes dos biomas vanilla instalados. Uma entrada `null` herda valores da
+tag ou do padrão. Campos definidos pelo ID exato têm prioridade por campo.
+A primeira tag configurada que define um campo fornece o valor desse campo.
+
+```json
+{
+  "defaultMinTravelDistance": 50,
+  "defaultMaxTravelDistance": 1000,
+  "travelDistancesByBiome": {
+    "minecraft:plains": null,
+    "#minecraft:is_jungle": { "max": 7000 },
+    "#minecraft:is_badlands": { "max": 7000 },
+    "minecraft:dark_forest": { "max": 7000 },
+    "minecraft:ice_spikes": { "max": 7000 }
+  }
+}
+```
+
+A distância é horizontal e parte da origem da missão. Um
+`objective.minTravelDistance` explícito ainda pode exigir um mínimo maior.
+O raio de reaproveitamento do cache continua em 1000 blocos. Uma missão de
+bioma aceita tags nas listas `targets` e `excludedBiomes`.
+
+## Viagens de estruturas e POIs
+
+Estruturas, POIs e registros antigos sem destino fixo podem procurar um ponto
+em chunks já carregadas ao redor dos jogadores. Nesse fluxo, `move` ainda usa
+a carteira de pontos offline e a chegada exige um lugar seguro fora de vista.
+O comando de retorno procura a origem carregada, segura e fora de observação.
 
 ## Configuração e migração
 
@@ -49,8 +80,7 @@ O build e os testes descritos abaixo passaram. Mantenha o primeiro teste em uma 
 }
 ```
 
-32 blocos por ponto é um valor provisório para testes, não um balanceamento
-aprovado. Com `ticksPerPoint=1200` e `move.cost=1`, 320 blocos custam 12.000 ticks.
+No fluxo de viagens que usa a carteira, 32 blocos por ponto é o padrão. Com `ticksPerPoint=1200` e `move.cost=1`, 320 blocos custam 12.000 ticks.
 São ticks do mundo; o tempo com o servidor desligado não rende crédito.
 
 O arquivo offline existente continua válido. A nova ação herda por padrão
@@ -89,84 +119,17 @@ O wrapper JAR está incluído nesta revisão. As dependências reais estão no
 Player Animator 2.0.1+1.21.1 e ADM 0.8.5. O mod e fontes saem em `build/libs/`.
 Há um workflow de build nos fontes para eventual uso futuro no GitHub; ele não foi publicado nem executado nesta entrega.
 
-## Instalação da prévia compilada
+## Teste em jogo
 
-1. Feche o jogo/servidor e faça backup do mundo.
-2. Substitua o JAR anterior de **TACZ NPCs** pelo JAR principal em `dist/`;
-   o arquivo terminado em `-sources.jar` é apenas código fonte. Mantenha TaCZ,
-   Player Animator e ADM e não deixe duas versões de TACZ NPCs na pasta de mods.
-3. Inicie o servidor uma vez para gerar `config/tacznpc_travel.json`.
-4. Na cópia de testes, altere `enabled` para `true` nesse arquivo e execute
-   `/tacznpcs_reload` ou reinicie o servidor.
-5. Use os comandos de missões e `/tacznpcs_travel list` para acompanhar os NPCs.
-   Configurações anteriores são preservadas; não é necessário substituí-las
-   pelas configurações de exemplo.
+1. Aplique o patch aos fontes e compile o mod. Inicie o servidor para gerar
+   `tacznpc_travel.json` e `tacznpc_travel_biomes.json`.
+2. Ative `enabled` na config de viagens e recarregue com `/tacznpcs_reload`.
+3. Acompanhe um NPC com missão de bioma e confirme que ele caminha para o
+   destino. Descarregue o NPC e visite o destino. Compare o UUID, inventário,
+   XP e quantidade de entidades.
+4. Reinicie o servidor durante a viagem e visite a origem e o destino. O
+   registro precisa restaurar o NPC uma vez, no destino.
+5. Para o fluxo de estruturas e POIs, teste também a cobrança de saldo.
 
-## Evidência e pendências
-
-Executado nesta revisão com Java 21 e NeoForge 21.1.262:
-
-- `clean build`: JAR principal e fontes correspondentes gerados.
-- `TravelPureTest`: **36 verificações** de custo, carteira, cooldown, limites e
-  admissão por geração.
-- Testes existentes de comportamento/configuração, diálogos (**19 verificações**),
-  compatibilidade com ADM 0.8.5 e percepção (**40 verificações**) aprovados.
-- Servidor dedicado local em um mundo novo: **47 verificações** aprovadas.
-- Nova inicialização desse mesmo mundo: **35 verificações** aprovadas, incluindo
-  missão/XP/ferimentos/equipamento persistentes, viajante pendente, recuperação
-  de uma chegada registrada sem entidade em disco e morte sem ressurreição.
-- Partida e chegada por bioma e POI, gasto de saldo, ausência de chegada sem saldo,
-  retorno com item solto no chão, conclusão única e rejeição da cópia antiga pelo
-  evento de entrada foram exercitados no servidor.
-
-Os testes usam terreno plano, chunks preparados pelo próprio teste e um jogador
-artificial. A descarga é disparada pelo evento de remoção da entidade. Isso não
-substitui testar descarga natural pela distância do jogador e carregar depois um
-arquivo antigo da chunk de origem no modpack completo. A preservação de componentes
-foi verificada com cargo vanilla marcado por `CUSTOM_DATA` e equipamento danificado;
-armas TaCZ reais ainda precisam de teste no modpack.
-
-A tentativa anterior de compilação falhou no NeoForm. A nova tentativa passou
-pela preparação dos artefatos; também foi corrigida uma função de cálculo de
-cooldown ausente. O teste no servidor identificou e permitiu corrigir uma posição
-de retorno bloqueada indevidamente por itens soltos. Os testes acima foram
-executados após essas correções. Nenhum build foi publicado no GitHub.
-
-O teste de servidor pode ser reproduzido num diretório de desenvolvimento
-**descartável**, com EULA aceita e mundo plano novo:
-
-```
-.\gradlew.bat -I validation/server-validation.gradle runServer
-```
-
-Execute duas vezes para a fase de persistência. O harness altera configurações,
-prepara chunks e encerra o servidor ao terminar; não o execute apontando para seu
-mundo de jogo. Ele fica fora do JAR principal de distribuição. O resultado é
-registrado em `run/travel-probe-results.txt`; confira `PASSED`, pois o processo
-pode encerrar normalmente mesmo se uma asserção do harness falhar.
-
-Antes de habilitar em produção, validar em uma cópia do mundo:
-
-1. Atribuir uma missão fora do objetivo e anotar UUID, equipamento, componentes
-   TaCZ, inventário, vida, XP e saldo. Partir sem jogador observando.
-2. Visitar primeiro o destino, deixando a origem descarregada. Sem saldo suficiente
-   deve aguardar; com saldo suficiente deve chegar apenas uma vez.
-3. Repetir para bioma, estrutura e POI, incluindo exclusões, distância mínima,
-   terreno inseguro e estruturas com o chunk de início descarregado.
-4. Reiniciar durante viagem e após chegada; carregar a origem depois; comparar
-   todos os dados e confirmar uma entidade, um pagamento e uma recompensa.
-5. Testar morte, cancelamento de spawn por outro mod, retorno, reload inválido,
-   missão removida, cooldown e parada limpa do servidor.
-6. Injetar interrupções entre gravação do registro e salvamento de entidades.
-   O registro usa NBT no formato SavedData, arquivo temporário e substituição
-   atômica; erros de IO impedem uma nova partida/chegada. A gravação normal do
-   armazenamento de entidades é separada: **não há transação entre os dois nem
-   garantia de fsync**. A consistência após
-   falha de disco ou desligamento abrupto continua uma pendência de validação.
-
-A amostragem é limitada, não exaustiva: um destino válido pode demorar a ser
-encontrado. Não há índice espacial persistente dos destinos nesta revisão; o
-custo por passagem é limitado pela fila e pelo número de amostras, sem varrer
-todos os NPCs a cada chunk carregada. Recibos históricos permanecem no arquivo,
-que cresce conforme NPCs distintos participam. Acompanhamento e novos menus de
-diálogo ficam para outro patch.
+O registro de viagem usa substituição atômica do arquivo SavedData. O
+armazenamento normal de entidades continua separado.

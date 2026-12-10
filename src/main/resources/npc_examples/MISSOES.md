@@ -1,8 +1,8 @@
-# Missões e progressão dos NPCs — v0.1
+# Missões e progressão dos NPCs
 
 Cada NPC guarda sua missão ativa, origem, identidade da atribuição, XP total e histórico de conclusões. Tudo acompanha o NBT da entidade, incluindo inventário e equipamento anteriores. NPCs antigos começam com zero XP e recebem uma missão se houver alguma elegível.
 
-Esta etapa reconhece objetivos alcançados pelo movimento normal ou por teleporte de teste. O registro de viagens, a ação offline `move`, o novo menu de perguntas, a reputação e o acompanhamento serão conectados em etapas posteriores. Ter uma missão ainda não dá ao NPC navegação de longa distância até ela.
+Objetivos de bioma podem usar um destino salvo e a navegação gradual quando o sistema de viagens está habilitado. Consulte VIAGENS.md para configuração, cache e chegada após o descarregamento do NPC.
 
 ## Arquivos
 
@@ -20,7 +20,6 @@ O padrão habilita apenas `find_plains`. Os exemplos `visit_village` e `visit_me
 {
   "enabled": true,
   "checkIntervalTicks": 100,
-  "assignmentRetryTicks": 200,
   "progression": {
     "xpPerLevel": 100,
     "healthPerLevel": 1,
@@ -35,7 +34,7 @@ O bônus usa um único modificador de atributo identificado, preservando a vida 
 
 Ao ganhar capacidade de vida, o NPC recebe somente os pontos acrescentados: 12/20 passa a 13/21. Recarregar a entidade não cura nem reaplica bônus cumulativos. Não há interface de nível nesta etapa; os comandos mostram os valores para teste.
 
-`checkIntervalTicks` aceita 20–12000 ticks. As consultas são distribuídas entre NPCs. `assignmentRetryTicks` aceita 20–72000 ticks e controla a espera quando não existe missão elegível. Com `enabled: false`, a atribuição e conclusão automáticas param; XP existente e seu bônus continuam preservados. NPCs com `NoAI` não progridem automaticamente, mas os comandos de teste ainda podem operá-los.
+`checkIntervalTicks` aceita 20–12000 ticks. As consultas são distribuídas entre NPCs. A atribuição automática ocorre uma vez por dia. A chave antiga `assignmentRetryTicks` continua aceita para compatibilidade. Com `enabled: false`, a atribuição e conclusão automáticas param; XP existente e seu bônus continuam preservados. NPCs com `NoAI` não progridem automaticamente, mas os comandos de teste ainda podem operá-los.
 
 ## Uma missão
 
@@ -78,7 +77,7 @@ Ao ganhar capacidade de vida, o NPC recebe somente os pontos acrescentados: 12/2
 
 `acceptance` filtra o local na hora de atribuir a missão. `requireOutsideObjective: true` impede entregá-la a quem já está em um destino válido. `excludedBiomes`, `excludedStructures` e `excludedPoiTypes` proíbem origens correspondentes. As três listas homônimas em `objective` proíbem destinos correspondentes. Assim você pode impedir a aceitação em uma região e, separadamente, proibir certos locais para conclusão.
 
-`minTravelDistance` exige distância horizontal em linha reta a partir da posição de atribuição; o padrão é 32 blocos. Não mede o caminho percorrido. Se desabilitar `requireOutsideObjective`, a distância mínima precisa ser pelo menos 1, para evitar conclusão repetida sem sair do lugar. O início e a conclusão precisam ocorrer na mesma dimensão nesta versão.
+`minTravelDistance` mede a distância horizontal a partir da origem da missão. Para biomas, a faixa de distância vem de `tacznpc_travel_biomes.json`; o valor explícito da missão pode elevar o mínimo. Para estruturas e POIs, o mínimo padrão é 32 blocos. O início e a conclusão ocorrem na mesma dimensão.
 
 ## Tipos de objetivo
 
@@ -88,17 +87,17 @@ Ao ganhar capacidade de vida, o NPC recebe somente os pontos acrescentados: 12/2
 | `structure` | IDs como `minecraft:village_plains` | Posição dentro da caixa da estrutura registrada na geração do mundo. |
 | `poi` | IDs como `minecraft:meeting` | POI registrado dentro de `poiRadius` blocos, com ocupação livre ou ocupada. |
 
-Vários alvos na lista são alternativas: basta um. Use IDs completos com namespace; tags `#...` ainda não são aceitas. Uma vila não usa o ID genérico `minecraft:village`: os exemplos listam suas variantes.
+Vários alvos na lista são alternativas: basta um. Use IDs completos com namespace. Objetivos de bioma também aceitam tags `#namespace:tag`. Uma vila não usa o ID genérico `minecraft:village`: os exemplos listam suas variantes.
 
 `poiRadius` aceita 1–32 blocos, padrão 8. Ele também vale para as blacklists de POIs da missão. A distância a POIs inclui a altura. Uma fogueira só é um POI porque este mod a registra como `tacznpcs:campfire`; um bloco qualquer não vira POI automaticamente.
 
 Estruturas copiadas manualmente sem dados de estrutura não são reconhecidas como estruturas geradas. Lost Cities só pode usar um objetivo de estrutura se o local em questão tiver esse registro; a integração própria com cidades/prédios continua para uma etapa posterior.
 
-As consultas usam chunks já carregadas. Se faltarem chunks necessárias para confirmar um POI ou o início de uma estrutura relevante, a decisão fica pendente. Não são executados comandos `locate` nem geração/carregamento de regiões para procurar objetivos.
+As consultas usam chunks já carregadas. Se faltarem chunks necessárias para confirmar um POI ou o início de uma estrutura relevante, a decisão fica pendente. O scheduler pode consultar o gerador para localizar biomas quando a viagem estiver ligada. A busca não carrega chunks para a chegada.
 
 ## Conclusão e próxima missão
 
-A conclusão consome a atribuição antes de conceder XP. Uma checagem repetida não recompensa a mesma atribuição novamente. Depois, o NPC sorteia outra missão elegível na posição atual. Se não houver nenhuma, fica sem missão e tenta novamente após o intervalo configurado.
+A conclusão consome a atribuição antes de conceder XP. Uma checagem repetida não recompensa a mesma atribuição novamente. A próxima atribuição automática fica para o dia seguinte. Se um destino de bioma falhar durante a seleção, o NPC pode tentar outra missão elegível na mesma rodada.
 
 Com apenas `find_plains` habilitada, um NPC que chega às planícies fica sem missão: ele não pode receber outra igual ali. Isso é esperado. Você pode criar outras missões copiando os exemplos e mudando o nome do arquivo, os alvos e as regras.
 

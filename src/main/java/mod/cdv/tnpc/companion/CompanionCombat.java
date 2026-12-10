@@ -52,15 +52,16 @@ public final class CompanionCombat {
     public static boolean defensive(AutoGunOperator npc) {
         var t=npc.getPersistentData().getCompound("tnpcCompanion");return Companions.active(npc) && (!t.contains("defensive") || t.getBoolean("defensive"));
     }
-    public static boolean catchingUp(AutoGunOperator npc) { return Companions.active(npc) && !Companions.waiting(npc) && npc.getPersistentData().getCompound("tnpcCompanion").getBoolean("catchingUp"); }
+    public static boolean catchingUp(AutoGunOperator npc) { return Companions.active(npc) && !Companions.waiting(npc) && !CompanionHomes.onHomeOrder(npc) && npc.getPersistentData().getCompound("tnpcCompanion").getBoolean("catchingUp"); }
     public static boolean farFromLeader(AutoGunOperator npc) {
+        if (CompanionHomes.onHomeOrder(npc)) return false;
         var p=Companions.leader(npc);return !Companions.waiting(npc) && p!=null && p.isAlive() && p.level()==npc.level() && npc.distanceToSqr(p)>Companions.followStartSqr(npc);
     }
     public static void update(AutoGunOperator npc) {
         if(!Companions.active(npc))return;
         var p=Companions.leader(npc);var t=npc.getPersistentData().getCompound("tnpcCompanion");
         boolean catching=t.getBoolean("catchingUp");
-        if(Companions.waiting(npc) || p==null || !p.isAlive() || p.level()!=npc.level())catching=false;
+        if(Companions.waiting(npc) || CompanionHomes.onHomeOrder(npc) || p==null || !p.isAlive() || p.level()!=npc.level())catching=false;
         else if(npc.distanceToSqr(p)>Companions.followStartSqr(npc))catching=true;
         else if(npc.distanceToSqr(p)<=Companions.followStopSqr(npc))catching=false;
         t.putBoolean("catchingUp",catching);

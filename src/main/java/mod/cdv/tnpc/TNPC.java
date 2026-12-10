@@ -60,6 +60,8 @@ public class TNPC {
         mod.cdv.tnpc.offline.OfflineConfig.load(event.getServer());
         mod.cdv.tnpc.quest.QuestConfig.load(event.getServer());
         mod.cdv.tnpc.travel.TravelConfig.load(event.getServer());
+        mod.cdv.tnpc.travel.BiomeTravelConfig.load(event.getServer());
+        mod.cdv.tnpc.companion.CompanionHomeConfig.load(event.getServer());
         mod.cdv.tnpc.dialogue.NpcConversations.load(event.getServer());
     }
 
@@ -74,6 +76,10 @@ public class TNPC {
         dispatcher.register((LiteralArgumentBuilder)Commands.literal((String)"tacznpcs_reload").requires(source -> source.hasPermission(2)).executes(context -> {
             if (!mod.cdv.tnpc.travel.TravelConfig.load(context.getSource().getServer()))
                 context.getSource().sendFailure(Component.literal("Travel reload failed; previous settings retained."));
+            if (!mod.cdv.tnpc.travel.BiomeTravelConfig.load(context.getSource().getServer()))
+                context.getSource().sendFailure(Component.literal("Biome travel reload failed; previous settings retained."));
+            if (!mod.cdv.tnpc.companion.CompanionHomeConfig.load(context.getSource().getServer()))
+                context.getSource().sendFailure(Component.literal("Follower home reload failed; previous settings retained."));
             boolean templatesLoaded = TemplateDataManager.init(context.getSource().getServer());
             if (!templatesLoaded) context.getSource().sendFailure(Component.literal("NPC templates reload failed; previous settings retained. Check faction/relations schema."));
             if (!mod.cdv.tnpc.reputation.ReputationConfig.load(context.getSource().getServer()))

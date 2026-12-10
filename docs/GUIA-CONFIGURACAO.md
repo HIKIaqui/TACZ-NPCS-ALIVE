@@ -228,9 +228,11 @@ Cada opção em `combatAwareness` também é aceita em `loadouts.<id>.combatAwar
 | `search.speed`, `search.lookTicksPerDirection` | 1.35, 6 ticks | Multiplicador de movimento durante a investigação e tempo gasto olhando em cada direção. |
 | `allyAlert.secondsPerBlock` | 0.3 | Demora do aviso por bloco até o aliado mais próximo. O alcance usa `perception.allyAlertRadius`. |
 | `allyAlert.reportReacquisition`, `allyAlert.transferOnHitKill` | `true` | Avisar aliados ao reencontrar um alvo ou no primeiro avistamento de um `tactical_seeker`. A segunda opção passa o aviso ao aliado mais próximo após uma morte de um golpe. |
-| `minorRetaliation.enabled` | `true` | Permite o revide corpo a corpo individual a um golpe leve do jogador. |
+| `minorRetaliation.enabled` | `true` | Permite o revide corpo a corpo individual a um golpe leve do jogador. Tiros do TaCZ ativam o alerta mesmo com dano baixo. |
 | `minorRetaliation.maxDamage`, `minorRetaliation.oneSwingMaxDamage` | 5, 2.5 | Dano efetivo máximo para entrar no revide e para receber um golpe de volta. Acima do segundo limite, até o primeiro, o NPC tenta revidar duas vezes. |
 | `minorRetaliation.locateTicks`, `minorRetaliation.attemptTicks`, `minorRetaliation.swingIntervalTicks` | 100, 100, 12 | Prazo para ver o agressor, prazo para revidar após vê-lo e intervalo entre golpes. |
+
+Ao levar um tiro sem contato visual, o NPC atingido se vira para o ponto do disparo e tenta se aproximar para vasculhar a área. A busca usa `combatAwareness.search` e o inimigo só vira alvo confirmado quando é visto. Disparos repetidos do mesmo ponto mantêm o caminho de investigação em andamento.
 
 Exemplo de um vigia com visão mais estreita e uma busca mais longa.
 

@@ -26,7 +26,10 @@ public final class TacticalMovementGoal extends Goal {
         setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
     }
 
-    @Override public boolean canUse() { return npc.getTacticalCombat().order() != null; }
+    @Override public boolean canUse() {
+        return npc.getTacticalCombat().order() != null
+            && (npc.getTarget() != null || npc.getPlayerAlert().gunshotFocus(npc.level().getGameTime()) == null);
+    }
     @Override public boolean requiresUpdateEveryTick() { return true; }
 
     @Override

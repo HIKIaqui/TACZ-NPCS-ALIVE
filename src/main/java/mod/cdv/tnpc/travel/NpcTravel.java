@@ -1,11 +1,15 @@
 package mod.cdv.tnpc.travel;
 
 import java.util.*;
+import mod.cdv.tnpc.companion.CompanionHomes;
+import mod.cdv.tnpc.companion.Companions;
+import mod.cdv.tnpc.dialogue.NpcConversations;
 import mod.cdv.tnpc.entity.AutoGunOperator;
 import mod.cdv.tnpc.offline.OfflineConfig;
 import mod.cdv.tnpc.quest.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -18,8 +22,9 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 
-/** No chunk tickets, locate calls, or ticking surrogate entities. */
+/** Transfers NPC ownership between the entity store and the world travel ledger. */
 public final class NpcTravel {
     public static final String EPOCH = "tnpcTravelEpoch";
     public static final String ARRIVAL_COOLDOWN = "tnpcTravelCooldownUntil";
@@ -40,7 +45,7 @@ public final class NpcTravel {
         var active = npc.getQuestState().active();
         var q = active == null ? null : QuestConfig.settings().quests().get(active.id());
         if (!TravelConfig.settings().enabled() || !QuestConfig.settings().enabled() || !p.enabled()
-            || a == null || !a.enabled() || q == null || !q.enabled()
+            || a == null || !a.enabled() || q == null || !q.enabled() || q.objective().type() == QuestDefinition.Type.BIOME
             || npc.getHealth() <= 0 || (npc.isRemoved() && npc.getRemovalReason() != Entity.RemovalReason.UNLOADED_TO_CHUNK)
             || now(level.getServer()) < npc.getPersistentData().getLong(ARRIVAL_COOLDOWN)
             || npc.isNoAi() || npc.getTarget() != null || npc.isOnAlert() || npc.isOnFire()
@@ -53,8 +58,53 @@ public final class NpcTravel {
         for (var player : level.players()) if (player.distanceToSqr(pos) < radiusSqr) return false;
         return true;
     }
+    public static boolean questTravelEnabled(AutoGunOperator npc) {
+        if (!TravelConfig.settings().enabled()) return false;
+        var profile = OfflineConfig.forLoadout(npc.getTemplateId());
+        var move = profile.actions().get("move");
+        return profile.enabled() && move != null && move.enabled();
+    }
+
+    @Nullable
+    public static GlobalPos walkingDestination(AutoGunOperator npc, ServerLevel level) {
+        boolean homeOrder = CompanionHomes.onHomeOrder(npc);
+        if (!homeOrder && (!questTravelEnabled(npc) || !QuestConfig.settings().enabled() || Companions.active(npc)))
+            return null;
+        if (npc.getHealth() <= 0 || npc.isNoAi() || npc.getTarget() != null || npc.isOnAlert() || npc.isOnFire()
+            || npc.isPassenger() || npc.isVehicle() || npc.isLeashed() || NpcConversations.partner(npc) != null) return null;
+        if (homeOrder) return CompanionHomes.walkingDestination(npc, level);
+        var active = npc.getQuestState().active();
+        if (active == null || active.destination() == null || !active.dimension().equals(level.dimension().location().toString()))
+            return null;
+        var quest = QuestConfig.settings().quests().get(active.id());
+        if (quest == null || !quest.enabled() || quest.objective().type() != QuestDefinition.Type.BIOME) return null;
+        return GlobalPos.of(level.dimension(), active.destination());
+    }
+
+    public static void onUnload(AutoGunOperator npc, ServerLevel level) {
+        if (Companions.active(npc)) {
+            GlobalPos home = CompanionHomes.returnDestination(npc);
+            if (home != null && npc.getHealth() > 0 && !npc.isNoAi() && !npc.isPassenger()
+                && !npc.isVehicle() && !npc.isLeashed()) {
+                commitDeparture(npc, level, true, home, true);
+            }
+            return;
+        }
+        GlobalPos destination = walkingDestination(npc, level);
+        if (destination != null) {
+            commitDeparture(npc, level, true, destination, false);
+        } else if (eligible(npc, level) && mod.cdv.tnpc.offline.OfflineEvents.claimAttempt(level.getServer())) {
+            depart(npc, level, true);
+        }
+    }
+
     public static boolean depart(AutoGunOperator npc, ServerLevel level, boolean alreadyUnloaded) {
         if (!eligible(npc, level) || !hidden(level, npc)) return false;
+        return commitDeparture(npc, level, alreadyUnloaded, null, false);
+    }
+
+    private static boolean commitDeparture(AutoGunOperator npc, ServerLevel level, boolean alreadyUnloaded,
+                                            @Nullable GlobalPos destination, boolean homeReturn) {
         var ledger = TravelLedger.get(level.getServer());
         var old = ledger.get(npc.getUUID());
         if (old != null && old.phase == TravelOwnership.Phase.TRAVELLING) return false;
@@ -65,6 +115,8 @@ public final class NpcTravel {
         saved.putLong(EPOCH, previous + 1);
         var entry = new TravelLedger.Entry(npc.getUUID(), previous + 1, TravelOwnership.Phase.TRAVELLING,
             level.dimension().location().toString(), saved, now(level.getServer()));
+        entry.destination = destination;
+        entry.homeReturn = homeReturn;
         ledger.put(entry);
         try { ledger.flush(level.getServer()); }
         catch (java.io.UncheckedIOException failure) {
@@ -124,11 +176,18 @@ public final class NpcTravel {
             var e = ledger.get(id);
             if (e == null || e.phase == TravelOwnership.Phase.DEAD) continue;
             recordChanged(id);
-            var level = server.getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(e.dimension)));
-            if (level == null) continue;
             try {
+                if (e.phase == TravelOwnership.Phase.TRAVELLING && e.homeReturn && !e.recall) {
+                    resolveHome(e, server, ledger);
+                    continue;
+                }
+                var level = server.getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(e.dimension)));
+                if (level == null) continue;
                 if (e.phase == TravelOwnership.Phase.TRAVELLING) {
-                    if (TravelConfig.settings().enabled() || e.recall) resolve(e, level, ledger);
+                    if (TravelConfig.settings().enabled() || e.recall) {
+                        if (e.destination != null && !e.recall) resolveDestination(e, level, ledger);
+                        else resolve(e, level, ledger);
+                    }
                 }
                 else recover(e, level, ledger);
             } catch (RuntimeException failure) {
@@ -168,9 +227,71 @@ public final class NpcTravel {
             commitArrival(e, npc, level, ledger); return;
         }
     }
+    private static void resolveHome(TravelLedger.Entry entry, MinecraftServer server, TravelLedger ledger) {
+        if (entry.destination == null) return;
+        var level = server.getLevel(entry.destination.dimension());
+        BlockPos anchor = entry.destination.pos();
+        if (level == null || !ready(level, anchor)) return;
+        var npc = restore(entry, level);
+        if (!entry.destination.equals(CompanionHomes.returnDestination(npc))) return;
+
+        for (BlockPos pos : BlockPos.withinManhattan(anchor, 1, 0, 1)) {
+            if (!safe(level, npc, pos)) continue;
+            Vec3 point = Vec3.atBottomCenterOf(pos);
+            npc.moveTo(point.x, point.y, point.z, npc.getYRot(), 0);
+            CompanionHomes.finishArrival(npc);
+            npc.getOfflineActions().observe(npc, level);
+            commitArrival(entry, npc, level, ledger);
+            return;
+        }
+    }
+
+    private static void resolveDestination(TravelLedger.Entry e, ServerLevel origin, TravelLedger ledger) {
+        var level = origin.getServer().getLevel(e.destination.dimension());
+        BlockPos center = e.destination.pos();
+        if (level == null || !ready(level, center)) return;
+        var activeId = e.npc.getCompound("tnpcQuests").getCompound("active").getString("id");
+        var quest = QuestConfig.settings().quests().get(activeId);
+        if (quest == null || !quest.enabled()) {
+            if (ready(origin, BlockPos.containing(position(e.npc)))) returnToOrigin(e, restore(e, origin), origin, ledger);
+            return;
+        }
+        if (!QuestConfig.settings().enabled()) return;
+
+        var npc = restore(e, level);
+        var active = npc.getQuestState().active();
+        if (active == null || !questTravelEnabled(npc)) return;
+        for (BlockPos horizontal : BlockPos.withinManhattan(center, 4, 0, 4)) {
+            if (!ready(level, horizontal)) continue;
+            int surface = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, horizontal.getX(), horizontal.getZ());
+            if (arriveAt(e, npc, level, ledger, quest, active, horizontal)
+                || (surface != horizontal.getY() && arriveAt(e, npc, level, ledger, quest, active,
+                    horizontal.atY(surface)))) return;
+        }
+    }
+
+    private static boolean arriveAt(TravelLedger.Entry entry, AutoGunOperator npc, ServerLevel level, TravelLedger ledger,
+                                    QuestDefinition quest, NpcQuestState.Active active, BlockPos position) {
+        if (!safe(level, npc, position) || !quest.completedAt(active, QuestLocation.inspect(level, position, List.of(quest))))
+            return false;
+        Vec3 point = Vec3.atBottomCenterOf(position);
+        npc.moveTo(point.x, point.y, point.z, npc.getYRot(), 0);
+        npc.getOfflineActions().observe(npc, level);
+        NpcQuests.check(npc, level);
+        commitArrival(entry, npc, level, ledger);
+        return true;
+    }
+
+    private static boolean ready(ServerLevel level, BlockPos pos) {
+        var chunk = new ChunkPos(pos);
+        return level.getChunkSource().getChunkNow(chunk.x, chunk.z) != null
+            && level.areEntitiesLoaded(chunk.toLong()) && level.isPositionEntityTicking(pos);
+    }
+
     private static void returnToOrigin(TravelLedger.Entry e, AutoGunOperator npc, ServerLevel level, TravelLedger ledger) {
         if (!safe(level, npc, npc.blockPosition()) || !hidden(level, npc)) return;
         if (!e.recall) npc.getQuestState().clear(0);
+        if (e.homeReturn) CompanionHomes.cancelOrder(npc);
         npc.getOfflineActions().observe(npc, level);
         commitArrival(e, npc, level, ledger);
     }
@@ -180,10 +301,12 @@ public final class NpcTravel {
         npc.setDeltaMovement(Vec3.ZERO);
         npc.fallDistance = 0;
         CompoundTag previousNpc = e.npc; boolean previousRecall = e.recall; long previousUpdated = e.updatedAt;
+        String previousDimension = e.dimension;
+        e.dimension = level.dimension().location().toString();
         e.recall = false; e.npc = snapshot(npc); e.phase = TravelOwnership.Phase.ARRIVING; e.updatedAt = now(level.getServer());
         try { ledger.flush(level.getServer()); }
         catch (java.io.UncheckedIOException failure) {
-            e.npc = previousNpc; e.recall = previousRecall; e.updatedAt = previousUpdated;
+            e.npc = previousNpc; e.recall = previousRecall; e.updatedAt = previousUpdated; e.dimension = previousDimension;
             e.phase = TravelOwnership.Phase.TRAVELLING; ledger.setDirty();
             throw failure;
         }
@@ -197,7 +320,7 @@ public final class NpcTravel {
         if (level.getEntity(e.uuid) != null || level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null
             || !level.areEntitiesLoaded(new ChunkPos(pos).toLong()) || !level.isPositionEntityTicking(pos)) return;
         var npc = restore(e, level);
-        if (!safe(level, npc, pos) || !hidden(level, npc)) return;
+        if (!safe(level, npc, pos) || (e.destination == null && !hidden(level, npc))) return;
         if (level.addFreshEntity(npc)) { e.phase = TravelOwnership.Phase.RESIDENT; ledger.flush(level.getServer()); }
     }
     private static BlockPos candidate(ServerLevel level, QuestDefinition q, int attempt) {

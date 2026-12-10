@@ -6,6 +6,7 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.*;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.UseAnim;
 
@@ -19,6 +20,20 @@ public final class NpcInventory {
     public List<ItemStack> cargoSnapshot() { return cargo.stream().filter(s->!s.isEmpty()).map(ItemStack::copy).toList(); }
     public boolean hasCargo() {
         for (ItemStack stack : cargo) if (!stack.isEmpty()) return true;
+        return false;
+    }
+    public boolean hasInCargo(Item item) {
+        for (ItemStack stack : cargo) if (stack.is(item)) return true;
+        return false;
+    }
+    public boolean consumeFromCargo(Item item) {
+        for (var iterator = cargo.iterator(); iterator.hasNext(); ) {
+            ItemStack stack = iterator.next();
+            if (!stack.is(item)) continue;
+            stack.shrink(1);
+            if (stack.isEmpty()) iterator.remove();
+            return true;
+        }
         return false;
     }
     public List<ItemStack> allItems() {

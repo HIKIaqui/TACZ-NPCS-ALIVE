@@ -13,12 +13,13 @@ import net.minecraft.world.phys.Vec3;
 
 /** Persistent ownership and orders. No chunk tickets, remote simulation, or client-owned inventory changes. */
 public final class Companions {
-    private static final String KEY="tnpcCompanion";
+    static final String KEY="tnpcCompanion";
     public static UUID owner(AutoGunOperator npc) {
         if (npc.level().isClientSide) return npc.syncedCompanionOwner();
         if (npc.getPersistentData().get(KEY) instanceof CompoundTag tag && tag.hasUUID("owner")) return tag.getUUID("owner");
         return null;
      }
+    static CompoundTag data(AutoGunOperator npc) { return npc.getPersistentData().getCompound(KEY); }
     public static boolean active(AutoGunOperator npc) { return owner(npc)!=null; }
     public static boolean owns(AutoGunOperator npc,ServerPlayer p) { return p.getUUID().equals(owner(npc)); }
     public static boolean waiting(AutoGunOperator npc) { return active(npc) && npc.getPersistentData().getCompound(KEY).getBoolean("waiting"); }
@@ -56,8 +57,8 @@ public final class Companions {
             case "tnpc_companion_aggressive" -> { npc.getPersistentData().getCompound(KEY).putBoolean("defensive",false);yield true; }
             case "tnpc_companion_stay_near" -> distanceOrder(npc,false);
             case "tnpc_companion_stay_afar" -> distanceOrder(npc,true);
-            case "tnpc_companion_wait" -> { var t=npc.getPersistentData().getCompound(KEY);t.putBoolean("waiting",true);t.putDouble("x",npc.getX());t.putDouble("y",npc.getY());t.putDouble("z",npc.getZ());npc.getNavigation().stop();yield true; }
-            case "tnpc_companion_resume" -> { npc.getPersistentData().getCompound(KEY).putBoolean("waiting",false);npc.getNavigation().stop();yield true; }
+            case "tnpc_companion_wait" -> { CompanionHomes.cancelOrder(npc);var t=npc.getPersistentData().getCompound(KEY);t.putBoolean("waiting",true);t.putDouble("x",npc.getX());t.putDouble("y",npc.getY());t.putDouble("z",npc.getZ());npc.getNavigation().stop();yield true; }
+            case "tnpc_companion_resume" -> { CompanionHomes.cancelOrder(npc);npc.getPersistentData().getCompound(KEY).putBoolean("waiting",false);npc.getNavigation().stop();yield true; }
             case "tnpc_companion_leave" -> { dismiss(npc);yield true; }
             case "tnpc_companion_equip" -> equip(npc,p);
             default -> false;
@@ -77,8 +78,8 @@ public final class Companions {
         p.setItemInHand(net.minecraft.world.InteractionHand.OFF_HAND,slots.get(offIndex));
         p.getInventory().setChanged();p.containerMenu.broadcastChanges();return true;
     }
-    private static JsonObject action(String text,String id) { var c=new JsonObject();c.addProperty("text",text);c.addProperty("id",id);c.addProperty("close",true);return c; }
-    private static JsonObject link(String text,String next) { var c=new JsonObject();c.addProperty("text",text);c.addProperty("next",next);return c; }
+    static JsonObject action(String text,String id) { var c=new JsonObject();c.addProperty("text",text);c.addProperty("id",id);c.addProperty("close",true);return c; }
+    static JsonObject link(String text,String next) { var c=new JsonObject();c.addProperty("text",text);c.addProperty("next",next);return c; }
     public static String decorate(String json,AutoGunOperator npc,ServerPlayer p) {
         var root=JsonParser.parseString(json).getAsJsonObject();var nodes=root.getAsJsonObject("nodes");String start=root.get("start").getAsString();
         for(var entry:new ArrayList<>(nodes.entrySet())) {
@@ -97,7 +98,7 @@ public final class Companions {
         if(owns(npc,p)) {
             String id="tnpc_orders";while(nodes.has(id))id="_"+id;
             var orders=new JsonObject();orders.addProperty("text",waiting(npc) ? "I'm holding this position. What do you need?" : "What are your orders?");
-            var choices=new JsonArray();choices.add(waiting(npc) ? action("Follow me.","tnpc_companion_resume") : action("Wait here.","tnpc_companion_wait"));
+            var choices=new JsonArray();choices.add(waiting(npc) || CompanionHomes.onHomeOrder(npc) ? action("Follow me.","tnpc_companion_resume") : action("Wait here.","tnpc_companion_wait"));
             String combatId="tnpc_combat";while(nodes.has(combatId) || combatId.equals(id))combatId="_"+combatId;
             var combat=new JsonObject();combat.addProperty("text","How should I handle combat?");
             var combatChoices=new JsonArray();
@@ -105,6 +106,7 @@ public final class Companions {
             combatChoices.add(staysAfar(npc) ? action("Stay close to me.","tnpc_companion_stay_near") : action("Keep your distance.","tnpc_companion_stay_afar"));
             combatChoices.add(link("Back.",id));combat.add("choices",combatChoices);nodes.add(combatId,combat);
             choices.add(link("About Combat…",combatId));
+            CompanionHomes.decorate(npc,nodes,choices,id);
             choices.add(action("Give Equipment.","tnpc_companion_equip"));choices.add(action("Stop following me.","tnpc_companion_leave"));choices.add(link("Back.",start));orders.add("choices",choices);nodes.add(id,orders);
             var menu=nodes.getAsJsonObject(start).getAsJsonArray("choices");var updated=new JsonArray();updated.add(link("Orders.",id));menu.forEach(updated::add);nodes.getAsJsonObject(start).add("choices",updated);
         }

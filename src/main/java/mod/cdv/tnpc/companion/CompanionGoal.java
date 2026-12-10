@@ -7,7 +7,7 @@ import net.minecraft.world.entity.ai.goal.Goal;
 public final class CompanionGoal extends Goal {
     private final AutoGunOperator npc;private int delay;
     public CompanionGoal(AutoGunOperator npc){this.npc=npc;setFlags(EnumSet.of(Flag.MOVE,Flag.LOOK));}
-    @Override public boolean canUse(){return Companions.active(npc) && npc.getTarget()==null;}
+    @Override public boolean canUse(){return Companions.active(npc) && !CompanionHomes.onHomeOrder(npc) && npc.getTarget()==null;}
     @Override public boolean canContinueToUse(){return canUse();}
     @Override public boolean requiresUpdateEveryTick(){return true;}
     @Override public void start(){delay=0;npc.endResting();npc.getNavigation().stop();}

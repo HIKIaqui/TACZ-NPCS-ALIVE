@@ -3,6 +3,8 @@ package mod.cdv.tnpc.quest;
 import java.util.ArrayList;
 import java.util.List;
 import mod.cdv.tnpc.entity.AutoGunOperator;
+import mod.cdv.tnpc.travel.BiomeDestinations;
+import mod.cdv.tnpc.travel.NpcTravel;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -21,45 +23,126 @@ public final class NpcQuests {
         if (Math.floorMod((long)npc.tickCount + offset, settings.checkIntervalTicks()) == 0) check(npc, level);
     }
     public static boolean check(AutoGunOperator npc, ServerLevel level) {
-        var settings = QuestConfig.settings(); var state = npc.getQuestState();
+        var settings = QuestConfig.settings();
+        var state = npc.getQuestState();
         if (!settings.enabled() || !npc.isAlive() || mod.cdv.tnpc.companion.Companions.active(npc)) return false;
+        long day = day(level);
         long now = level.getServer().overworld().getGameTime();
-        if (state.active() == null && now < state.nextAssignmentAt()) return false;
-        var definitions = settings.quests().values().stream().filter(q -> q.enabled()
-            && (q.allowsLoadout(npc.getTemplateId()) || (state.active() != null && q.id().equals(state.active().id())))).toList();
-        var place = QuestLocation.inspect(level, npc.blockPosition(), definitions);
-        if (!place.complete()) return false;
-        boolean completed = false;
+        String dimension = level.dimension().location().toString();
         var active = state.active();
+
         if (active != null) {
-            var definition = settings.quests().get(active.id());
-            if (definition == null || !definition.enabled()) state.clear(0);
-            else if (definition.completedAt(active, place)) {
-                completed = state.complete(active.serial(), definition.xp());
-                if (completed) applyHealth(npc, true);
+            if (state.canStartRound(day)) state.beginRound(day, dimension, npc.blockPosition(), List.of());
+            var quest = settings.quests().get(active.id());
+            if (quest == null || !quest.enabled()) {
+                state.clear(0);
+                return false;
             }
-        }
-        if (state.active() == null) {
-            List<QuestDefinition> candidates = new ArrayList<>(); int total = 0;
-            for (var quest : settings.quests().values()) if (quest.eligible(npc.getTemplateId(), place)) {
-                candidates.add(quest); total += quest.weight();
-            }
-            if (total > 0) {
-                int roll = npc.getRandom().nextInt(total);
-                for (var quest : candidates) {
-                    roll -= quest.weight();
-                    if (roll < 0) { state.assign(quest.id(), place, now); break; }
+            if (!active.dimension().equals(dimension)) return false;
+            if (active.destination() == null
+                || QuestDefinition.horizontalDistanceSqr(npc.blockPosition(), active.destination()) <= 8 * 8) {
+                var place = QuestLocation.inspect(level, npc.blockPosition(), List.of(quest));
+                if (quest.completedAt(active, place) && state.complete(active.serial(), quest.xp())) {
+                    applyHealth(npc, true);
+                    return true;
                 }
-            } else state.clear(now + settings.assignmentRetryTicks());
+            }
+            // Manual assignments and saves made before destinations existed can still acquire one.
+            if (active.destination() == null && isBiomeTravel(npc, quest)) {
+                var choice = BiomeDestinations.choose(level, npc.getUUID(), active.origin(), quest);
+                if (choice.ready()) {
+                    if (choice.site() == null) state.clear(0);
+                    else {
+                        state.rememberDestination(choice.site().position());
+                        BiomeDestinations.used(level, choice.site());
+                    }
+                }
+            }
+            return false;
         }
-        return completed;
+
+        if (state.canStartRound(day)) {
+            BiomeDestinations.forget(npc.getUUID());
+            var definitions = settings.quests().values().stream()
+                .filter(q -> q.enabled() && q.allowsLoadout(npc.getTemplateId())).toList();
+            if (definitions.isEmpty()) {
+                state.beginRound(day, dimension, npc.blockPosition(), List.of());
+                return false;
+            }
+            var place = QuestLocation.inspect(level, npc.blockPosition(), definitions);
+            // A chunk load can leave neighboring structures/POIs temporarily incomplete.
+            if (!place.complete()) return false;
+            List<String> eligible = new ArrayList<>();
+            for (var quest : definitions) if (quest.eligible(npc.getTemplateId(), place)) eligible.add(quest.id());
+            state.beginRound(day, dimension, place.position(), eligible);
+        }
+
+        var round = state.round();
+        if (round == null || !round.dimension().equals(dimension)) return false;
+        if (state.pending().isEmpty()) {
+            String picked = pick(npc, settings, state.candidates());
+            if (picked == null) {
+                state.beginRound(day, dimension, npc.blockPosition(), List.of());
+                return false;
+            }
+            state.select(picked);
+        }
+        var quest = settings.quests().get(state.pending());
+        if (quest == null || !quest.enabled() || !quest.allowsLoadout(npc.getTemplateId())) {
+            state.rejectPending();
+            return false;
+        }
+        if (isBiomeTravel(npc, quest)) {
+            var choice = BiomeDestinations.choose(level, npc.getUUID(), round.origin(), quest);
+            if (!choice.ready()) return false;
+            if (choice.site() == null) {
+                state.rejectPending();
+                return false;
+            }
+            if (state.assign(quest.id(), dimension, round.origin(), now, choice.site().position()))
+                BiomeDestinations.used(level, choice.site());
+        } else {
+            state.assign(quest.id(), dimension, round.origin(), now, null);
+        }
+        return false;
     }
+
+    private static boolean isBiomeTravel(AutoGunOperator npc, QuestDefinition quest) {
+        return quest.objective().type() == QuestDefinition.Type.BIOME && NpcTravel.questTravelEnabled(npc);
+    }
+
+    private static String pick(AutoGunOperator npc, QuestConfig.Settings settings, List<String> candidates) {
+        int total = 0;
+        for (String id : candidates) total += weight(npc, settings, id);
+        if (total == 0) return null;
+        int roll = npc.getRandom().nextInt(total);
+        for (String id : candidates) {
+            roll -= weight(npc, settings, id);
+            if (roll < 0) return id;
+        }
+        return null;
+    }
+
+    private static int weight(AutoGunOperator npc, QuestConfig.Settings settings, String id) {
+        var quest = settings.quests().get(id);
+        return quest != null && quest.enabled() && quest.allowsLoadout(npc.getTemplateId()) ? quest.weight() : 0;
+    }
+
+    private static long day(ServerLevel level) {
+        return Math.floorDiv(level.getServer().overworld().getDayTime(), 24_000L);
+    }
+
     public static boolean assign(AutoGunOperator npc, String id, ServerLevel level) {
-        var settings = QuestConfig.settings(); var definition = settings.quests().get(id);
+        var settings = QuestConfig.settings();
+        var definition = settings.quests().get(id);
         if (!settings.enabled() || definition == null || !npc.isAlive()) return false;
         var place = QuestLocation.inspect(level, npc.blockPosition(), List.of(definition));
-        return place.complete() && definition.eligible(npc.getTemplateId(), place)
-            && npc.getQuestState().assign(id, place, level.getServer().overworld().getGameTime());
+        var state = npc.getQuestState();
+        if (!place.complete() || !definition.eligible(npc.getTemplateId(), place)
+            || !state.assign(id, place, level.getServer().overworld().getGameTime())) return false;
+        state.beginRound(day(level), place.dimension(), place.position(), List.of());
+        BiomeDestinations.forget(npc.getUUID());
+        return true;
     }
     public static long level(AutoGunOperator npc) {
         return QuestConfig.settings().progression().level(npc.getQuestState().xp());

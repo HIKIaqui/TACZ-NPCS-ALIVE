@@ -47,7 +47,7 @@ Enquanto estiver vinculado a um líder, tanto seguindo quanto esperando:
 
 Líder, modo e posição de espera sobrevivem ao descarregamento e ao salvamento em NBT. Se o líder sair, morrer, entrar em espectador ou estiver em outra dimensão, o NPC fica parado quando estiver carregado e pode retomar ao encontrar o líder vivo na mesma dimensão.
 
-Não há teleporte de recuperação, carregamento forçado de chunks ou acompanhamento automático entre dimensões neste patch. Se o jogador se afastar a ponto de descarregar o NPC, ele permanece salvo no local e retoma quando voltar a receber ticks com o líder acessível. A navegação normal pode falhar diante de obstáculos; o NPC não atravessa blocos para alcançar o jogador.
+No modo de acompanhamento, se o jogador se afastar a ponto de descarregar o NPC, ele permanece salvo no local e retoma quando voltar a receber ticks com o líder acessível. O acompanhamento depende de o líder estar na mesma dimensão e usa as chunks carregadas normalmente. A navegação normal pode falhar diante de obstáculos; o NPC não atravessa blocos para alcançar o jogador.
 
 A reputação de aliado é exigida para entrar no grupo. Uma pequena queda posterior não encerra automaticamente a companhia. Se o NPC ficar hostil ao líder ou passar a tê-lo como alvo de retaliação, o vínculo é encerrado na próxima checagem, em até vinte ticks. As regras de perda pessoal por acerto e de facção por morte continuam valendo.
 
@@ -110,3 +110,13 @@ Cada seguidor recebe sua própria autorização temporária de apoio para a enti
 A busca verifica apenas seguidores carregados a até 64 blocos do líder; cada um precisa enxergar a vítima e tê-la dentro de seu alcance atual de detecção. Não há carregamento de chunks para ajudar. Aliados do NPC e companheiros do próprio líder não recebem essa ordem de ataque. Conversa aberta e retorno prioritário ao líder bloqueiam a ajuda. Wait here mantém a posição de referência, mas continua permitindo combate pelas regras existentes.
 
 O modo agressivo mantém sua lógica anterior. As preferências salvas e os IDs das ações não mudaram; não precisa recrutar novamente.
+
+## Casa do follower
+
+Em `Orders.` → `Set home here.`, o follower verifica o cômodo onde está de pé. O padrão exige entre 25 e 512 blocos de piso transitável sob teto. Portas delimitam o cômodo mesmo quando abertas. O NPC salva a dimensão, os limites horizontais do cômodo e um ponto caminhável perto do centro. Para contar como casa, o follower precisa estar sob um teto dentro desses limites.
+
+`Return home.` manda o follower caminhar de volta quando está na mesma dimensão da casa. Se estiver em outra dimensão, ele aguarda onde está. Quando o jogo descarrega o follower, o scheduler guarda o NPC e o coloca em um ponto seguro perto do centro assim que a chunk da casa estiver ativa. A ordem funciona mesmo com as viagens de missão desativadas. A chegada preserva o UUID, o vínculo e a mochila. `Follow me.` retoma o acompanhamento.
+
+Depois de definir uma casa, `Manage Home…` abre as tarefas. A iluminação começa desligada. Quando ativada, o follower procura tochas em baús próximos que ele consiga alcançar a partir do cômodo. Ele pega uma por vez e ilumina pontos escuros do cômodo. Definir outra casa volta a desligar a iluminação.
+
+Os limites de piso ficam em `config/tacznpc_follower_homes.json` e podem ser recarregados com `/tacznpcs_reload`. `maximumFloorBlocks` aceita potências de dois. A largura e a profundidade do cômodo podem chegar ao dobro da raiz desse limite, arredondado pra cima.

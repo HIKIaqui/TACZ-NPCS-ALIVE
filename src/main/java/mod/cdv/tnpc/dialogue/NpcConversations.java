@@ -203,6 +203,13 @@ public final class NpcConversations {
             if (talk != null && talk.player() == event.getPlayer()) close(talk);
             return;
         }
+        if (event.getChoice().id().startsWith("tnpc_home_")) {
+            event.setCanceled(true);
+            String error = mod.cdv.tnpc.companion.CompanionHomes.order(npc, event.getPlayer(), event.getChoice().id());
+            mod.cdv.tnpc.inventory.NpcInventoryTrades.message(event.getPlayer(), error == null ? "Understood." : error);
+            if (error == null) close(talk);
+            return;
+        }
         if(event.getChoice().id().startsWith("tnpc_companion_")) {
             event.setCanceled(true);
             boolean accepted=mod.cdv.tnpc.companion.Companions.order(npc,event.getPlayer(),event.getChoice().id());

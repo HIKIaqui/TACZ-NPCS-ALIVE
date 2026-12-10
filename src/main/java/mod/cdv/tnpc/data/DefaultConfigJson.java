@@ -6,6 +6,13 @@ import java.util.Map;
 public final class DefaultConfigJson {
     private DefaultConfigJson() {}
 
+    public static final String FOLLOWER_HOMES = """
+        {
+          "minimumFloorBlocks": 25,
+          "maximumFloorBlocks": 512
+        }
+        """;
+
     public static final String COMBAT = """
         {"reactionTimeTicks":{"min":10,"max":24},"targetMemoryTicks":40,"aimDistance":10,
          "baseAimErrorDegrees":0.6,

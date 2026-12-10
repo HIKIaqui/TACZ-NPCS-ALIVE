@@ -3,6 +3,7 @@ package mod.cdv.tnpc.quest;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import mod.cdv.tnpc.travel.BiomeTravelConfig;
 
 public record QuestDefinition(String id, boolean enabled, int weight, int xp, Set<String> loadouts,
     Set<String> excludedLoadouts, Set<String> dimensions, boolean requireOutsideObjective,
@@ -12,7 +13,7 @@ public record QuestDefinition(String id, boolean enabled, int weight, int xp, Se
     public record LocationRules(Set<String> excludedBiomes, Set<String> excludedStructures,
                                 Set<String> excludedPoiTypes) {
         public boolean allows(QuestLocation.Snapshot place, int radius) {
-            return !excludedBiomes.contains(place.biome())
+            return !biomeMatches(excludedBiomes, place.biome(), place.biomeTags())
                 && java.util.Collections.disjoint(excludedStructures, place.structures())
                 && excludedPoiTypes.stream().noneMatch(id -> place.hasPoi(id, radius));
         }
@@ -22,11 +23,14 @@ public record QuestDefinition(String id, boolean enabled, int weight, int xp, Se
         public boolean matches(QuestLocation.Snapshot place) {
             if (!exclusions.allows(place, poiRadius)) return false;
             return switch (type) {
-                case BIOME -> targets.contains(place.biome());
+                case BIOME -> biomeMatches(targets, place.biome(), place.biomeTags());
                 case STRUCTURE -> !java.util.Collections.disjoint(targets, place.structures());
                 case POI -> targets.stream().anyMatch(id -> place.hasPoi(id, poiRadius));
             };
         }
+    }
+    public static boolean biomeMatches(Set<String> selectors, String biome, Set<String> tags) {
+        return selectors.contains(biome) || !java.util.Collections.disjoint(selectors, tags);
     }
     public record Lines(List<String> activity, List<String> news) {
         public static final Lines EMPTY = new Lines(List.of(), List.of());
@@ -51,9 +55,17 @@ public record QuestDefinition(String id, boolean enabled, int weight, int xp, Se
     public boolean completedAt(NpcQuestState.Active active, QuestLocation.Snapshot place) {
         if (!enabled || !id.equals(active.id()) || !place.complete() || !active.dimension().equals(place.dimension())
             || (!dimensions.isEmpty() && !dimensions.contains(place.dimension()))) return false;
-        double dx = (double)place.position().getX() - active.origin().getX();
-        double dz = (double)place.position().getZ() - active.origin().getZ();
-        return dx * dx + dz * dz >= objective.minTravelDistance() * objective.minTravelDistance()
-            && objective.matches(place);
+        double distanceSqr = horizontalDistanceSqr(place.position(), active.origin());
+        return distanceAllowed(place.biome(), place.biomeTags(), distanceSqr) && objective.matches(place);
+    }
+
+    public boolean distanceAllowed(String biome, Set<String> tags, double distanceSqr) {
+        if (distanceSqr < objective.minTravelDistance() * objective.minTravelDistance()) return false;
+        return objective.type() != Type.BIOME || BiomeTravelConfig.range(biome, tags).includesSqr(distanceSqr);
+    }
+
+    public static double horizontalDistanceSqr(net.minecraft.core.BlockPos a, net.minecraft.core.BlockPos b) {
+        double dx = (double)a.getX() - b.getX(), dz = (double)a.getZ() - b.getZ();
+        return dx * dx + dz * dz;
     }
 }

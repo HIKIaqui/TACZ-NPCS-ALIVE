@@ -124,11 +124,11 @@ public final class QuestConfig {
         JsonObject o = object(root, "objective");
         keys(o, "objective", "type", "targets", "poiRadius", "minTravelDistance", "excludedBiomes", "excludedStructures", "excludedPoiTypes");
         QuestDefinition.Type type = QuestDefinition.Type.valueOf(requiredString(o, "type").toUpperCase(Locale.ROOT));
-        Set<String> targets = ids(o, "targets");
+        Set<String> targets = type == QuestDefinition.Type.BIOME ? biomeIds(o, "targets") : ids(o, "targets");
         if (targets.isEmpty()) throw new IllegalArgumentException("objective.targets cannot be empty");
-        double minDistance = number(o, "minTravelDistance", 32, 0, 1000000);
+        double minDistance = number(o, "minTravelDistance", type == QuestDefinition.Type.BIOME ? 0 : 32, 0, 1000000);
         boolean outside = bool(a, "requireOutsideObjective", true);
-        if (!outside && minDistance < 1) throw new IllegalArgumentException("Require outside objective or a minTravelDistance of at least 1");
+        if (!outside && minDistance < 1 && type != QuestDefinition.Type.BIOME) throw new IllegalArgumentException("Require outside objective or a minTravelDistance of at least 1");
         JsonObject d = object(root, "dialogues"); keys(d, "dialogues", "default", "loadouts");
         Map<String, QuestDefinition.Lines> overrides = new TreeMap<>();
         for (var e : object(d, "loadouts").entrySet()) overrides.put(e.getKey(), lines(e.getValue().getAsJsonObject()));
@@ -138,7 +138,7 @@ public final class QuestConfig {
             new QuestDefinition.Dialogues(lines(object(d, "default")), Map.copyOf(overrides)));
     }
     private static QuestDefinition.LocationRules rules(JsonObject o) {
-        return new QuestDefinition.LocationRules(ids(o, "excludedBiomes"), ids(o, "excludedStructures"), ids(o, "excludedPoiTypes"));
+        return new QuestDefinition.LocationRules(biomeIds(o, "excludedBiomes"), ids(o, "excludedStructures"), ids(o, "excludedPoiTypes"));
     }
     private static QuestDefinition.Lines lines(JsonObject o) {
         keys(o, "dialogue lines", "activity", "news");
@@ -166,6 +166,15 @@ public final class QuestConfig {
             values.add(e.getAsString());
         }
         return Set.copyOf(values);
+    }
+    private static Set<String> biomeIds(JsonObject o, String key) {
+        Set<String> values = strings(o, key);
+        for (String value : values) {
+            String id = value.startsWith("#") ? value.substring(1) : value;
+            if (ResourceLocation.tryParse(id) == null || !id.contains(":"))
+                throw new IllegalArgumentException("Invalid biome ID or tag in " + key + ": " + value);
+        }
+        return values;
     }
     private static Set<String> ids(JsonObject o, String key) {
         Set<String> values = strings(o, key);
@@ -212,9 +221,12 @@ public final class QuestConfig {
                 case STRUCTURE -> registries.registryOrThrow(Registries.STRUCTURE);
                 case POI -> registries.registryOrThrow(Registries.POINT_OF_INTEREST_TYPE);
             };
-            for (String id : q.objective().targets()) requireId(targetRegistry, id, q.id());
+            for (String id : q.objective().targets()) {
+                if (q.objective().type() != QuestDefinition.Type.BIOME || !id.startsWith("#")) requireId(targetRegistry, id, q.id());
+            }
             for (var rules : List.of(q.acceptance(), q.objective().exclusions())) {
-                for (String id : rules.excludedBiomes()) requireId(registries.registryOrThrow(Registries.BIOME), id, q.id());
+                for (String id : rules.excludedBiomes())
+                    if (!id.startsWith("#")) requireId(registries.registryOrThrow(Registries.BIOME), id, q.id());
                 for (String id : rules.excludedStructures()) requireId(registries.registryOrThrow(Registries.STRUCTURE), id, q.id());
                 for (String id : rules.excludedPoiTypes()) requireId(registries.registryOrThrow(Registries.POINT_OF_INTEREST_TYPE), id, q.id());
             }

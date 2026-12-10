@@ -10,7 +10,12 @@ import net.minecraft.world.level.ChunkPos;
 /** Bounded queries against already loaded terrain. No locate or chunk-generation calls. */
 public final class QuestLocation {
     public record Snapshot(String dimension, BlockPos position, String biome, Set<String> structures,
-                           Map<String, Double> poiDistancesSquared, boolean complete) {
+                           Map<String, Double> poiDistancesSquared, boolean complete, Set<String> biomeTags) {
+        public Snapshot(String dimension, BlockPos position, String biome, Set<String> structures,
+                        Map<String, Double> poiDistancesSquared, boolean complete) {
+            this(dimension, position, biome, structures, poiDistancesSquared, complete, Set.of());
+        }
+
         public boolean hasPoi(String type, int radius) {
             return poiDistancesSquared.getOrDefault(type, Double.POSITIVE_INFINITY) <= (double)radius * radius;
         }
@@ -72,7 +77,9 @@ public final class QuestLocation {
                     }
                 }
         }
-        String biome = level.getBiome(pos).unwrapKey().orElseThrow().location().toString();
-        return new Snapshot(level.dimension().location().toString(), pos.immutable(), biome, Set.copyOf(structures), Map.copyOf(pois), complete[0]);
+        var biome = level.getBiome(pos);
+        return new Snapshot(level.dimension().location().toString(), pos.immutable(),
+            biome.unwrapKey().orElseThrow().location().toString(), Set.copyOf(structures), Map.copyOf(pois),
+            complete[0], mod.cdv.tnpc.travel.BiomeTravelConfig.tags(biome));
     }
 }

@@ -4,9 +4,15 @@ import java.util.*;
 import java.io.UncheckedIOException;
 import java.nio.file.*;
 import mod.cdv.tnpc.travel.TravelOwnership.Phase;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.*;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import org.jetbrains.annotations.Nullable;
 import net.minecraft.world.level.saveddata.SavedData;
 
 /** One world-wide authority. Receipts remain to reject stale origin-chunk copies. */
@@ -20,6 +26,8 @@ public final class TravelLedger extends SavedData {
         public CompoundTag npc;
         public long updatedAt;
         public boolean recall;
+        public boolean homeReturn;
+        @Nullable public GlobalPos destination;
         public Entry(UUID uuid, long epoch, Phase phase, String dimension, CompoundTag npc, long updatedAt) {
             this.uuid = uuid; this.epoch = epoch; this.phase = phase; this.dimension = dimension;
             this.npc = npc.copy(); this.updatedAt = updatedAt;
@@ -27,7 +35,13 @@ public final class TravelLedger extends SavedData {
         CompoundTag save() {
             var t = new CompoundTag(); t.putUUID("uuid", uuid); t.putLong("epoch", epoch);
             t.putString("phase", phase.name()); t.putString("dimension", dimension);
-            t.put("npc", npc.copy()); t.putLong("updatedAt", updatedAt); t.putBoolean("recall", recall); return t;
+            t.put("npc", npc.copy()); t.putLong("updatedAt", updatedAt); t.putBoolean("recall", recall);
+            if (homeReturn) t.putBoolean("homeReturn", true);
+            if (destination != null) {
+                t.putString("destinationDimension", destination.dimension().location().toString());
+                t.putLong("destinationPos", destination.pos().asLong());
+            }
+            return t;
         }
     }
     private final Map<UUID, Entry> entries = new LinkedHashMap<>();
@@ -71,6 +85,11 @@ public final class TravelLedger extends SavedData {
             var e = new Entry(t.getUUID("uuid"), t.getLong("epoch"), Phase.valueOf(t.getString("phase")),
                 t.getString("dimension"), t.getCompound("npc"), t.getLong("updatedAt"));
             e.recall = t.getBoolean("recall");
+            e.homeReturn = t.getBoolean("homeReturn");
+            if (t.contains("destinationPos", Tag.TAG_LONG)) {
+                e.destination = GlobalPos.of(ResourceKey.create(Registries.DIMENSION,
+                    ResourceLocation.parse(t.getString("destinationDimension"))), BlockPos.of(t.getLong("destinationPos")));
+            }
             if (e.epoch <= 0 || e.dimension.isBlank() || ledger.entries.put(e.uuid, e) != null)
                 throw new IllegalStateException("Invalid or duplicate travel record " + e.uuid);
         }

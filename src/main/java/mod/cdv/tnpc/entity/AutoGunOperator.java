@@ -21,6 +21,7 @@ import com.tacz.guns.entity.shooter.LivingEntityShoot;
 import com.tacz.guns.entity.shooter.LivingEntitySpeedModifier;
 import com.tacz.guns.entity.shooter.LivingEntitySprint;
 import com.tacz.guns.entity.shooter.ShooterDataHolder;
+import com.tacz.guns.util.time.GunTime;
 import com.tacz.guns.entity.sync.ModSyncedEntityData;
 import com.tacz.guns.item.ModernKineticGunItem;
 import com.tacz.guns.resource.index.CommonGunIndex;
@@ -975,7 +976,7 @@ implements IGunOperator {
     }
 
     public ShootResult shoot(Supplier<Float> pitch, Supplier<Float> yaw) {
-        return this.shoot(pitch, yaw, System.currentTimeMillis() - this.tacz$data.baseTimestamp);
+        return this.shoot(pitch, yaw, GunTime.nowMillis() - this.tacz$data.baseTimestamp);
     }
 
     public ShootResult shoot(Supplier<Float> pitch, Supplier<Float> yaw, long timestamp) {

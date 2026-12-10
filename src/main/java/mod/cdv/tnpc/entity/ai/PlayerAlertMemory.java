@@ -1,5 +1,6 @@
 package mod.cdv.tnpc.entity.ai;
 
+import java.util.UUID;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
@@ -27,6 +28,8 @@ public final class PlayerAlertMemory {
     private long lastSeenAt;
     private Focus lostVisualFocus;
     private Focus identifiedFocus;
+    private Focus gunshotFocus;
+    private UUID gunshotShooter;
     private Notice pendingNotice;
     private long sendAt;
     private long directIncidentUntil;
@@ -34,6 +37,30 @@ public final class PlayerAlertMemory {
     @Nullable
     public Focus focus(long now) {
         return focus != null && now < focus.expiresAt() ? focus : null;
+    }
+
+    @Nullable
+    public Focus gunshotFocus(long now) {
+        return gunshotFocus != null && now < gunshotFocus.expiresAt() ? gunshotFocus : null;
+    }
+
+    public void rememberGunshot(Notice notice, Vec3 groundHint, UUID shooter, long now, int duration) {
+        Focus planned = gunshotFocus(now);
+        if (planned != null && shooter.equals(gunshotShooter)
+            && planned.lookAt().distanceToSqr(notice.origin()) <= 4.0) return; // Repeated shots from one spot keep the path.
+        gunshotFocus = new Focus(notice.origin(), groundHint, notice.observedAt(), now + duration);
+        gunshotShooter = shooter;
+    }
+
+    public void confirmGunshotShooter(UUID visible) {
+        if (visible.equals(gunshotShooter)) finishGunshotSearch(gunshotFocus);
+    }
+
+    public void finishGunshotSearch(Focus completed) {
+        if (completed == gunshotFocus) {
+            gunshotFocus = null;
+            gunshotShooter = null;
+        }
     }
 
     @Nullable

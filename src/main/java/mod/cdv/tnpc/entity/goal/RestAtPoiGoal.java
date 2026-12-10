@@ -45,7 +45,7 @@ public class RestAtPoiGoal extends Goal {
     }
     @Override public boolean requiresUpdateEveryTick() { return true; }
     private boolean isPeaceful() {
-        return op.canBeginRest() && !op.isAggressive() && !op.isOnFire()
+        return !mod.cdv.tnpc.companion.CompanionHomes.onHomeOrder(op) && op.canBeginRest() && !op.isAggressive() && !op.isOnFire()
             && (!op.getDataHolder().reloadStateType.isReloading() || (phase == Phase.RESTING && activities.startedReload()))
             && (op.getLastHurtByMob() == null || op.tickCount - op.getLastHurtByMobTimestamp() > 100);
     }
