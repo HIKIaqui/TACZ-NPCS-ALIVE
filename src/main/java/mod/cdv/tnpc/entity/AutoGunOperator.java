@@ -35,6 +35,8 @@ import com.tacz.guns.util.AttachmentDataUtils;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
+import mod.cdv.tnpc.companion.CompanionHomes;
+import mod.cdv.tnpc.companion.HomeLightingGoal;
 import mod.cdv.tnpc.data.NPCTemplate;
 import mod.cdv.tnpc.data.NpcBehaviorConfig;
 import mod.cdv.tnpc.data.NpcBehaviorConfig.CombatAiType;
@@ -53,6 +55,7 @@ import mod.cdv.tnpc.network.AnimationPacket;
 import mod.cdv.tnpc.reputation.FactionExposure;
 import mod.cdv.tnpc.reputation.NpcKillReputation;
 import mod.cdv.tnpc.reputation.ReputationConfig;
+import mod.cdv.tnpc.travel.WalkToTravelDestinationGoal;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
@@ -79,9 +82,12 @@ import net.minecraft.world.entity.ai.goal.FloatGoal;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
 import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
+import net.minecraft.world.entity.ai.goal.OpenDoorGoal;
 import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
 import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
 import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
+import net.minecraft.world.entity.ai.navigation.GroundPathNavigation;
+import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ArmorItem;
 import net.minecraft.world.item.Item;
@@ -97,7 +103,7 @@ import org.jetbrains.annotations.Nullable;
 public class AutoGunOperator
 extends PathfinderMob
 implements IGunOperator {
-    public static final EntityType<AutoGunOperator> NPC_TYPE = EntityType.Builder.of(AutoGunOperator::new, (MobCategory)MobCategory.MISC).sized(0.75f, 1.85f).build("npc");
+    public static final EntityType<AutoGunOperator> NPC_TYPE = EntityType.Builder.of(AutoGunOperator::new, (MobCategory)MobCategory.MISC).sized(0.6f, 1.85f).build("npc");
     public FireAtNearestTargetGoal<AutoGunOperator> fireAtNearestTargetGoal;
     private final mod.cdv.tnpc.entity.ai.DamageEscapeMemory damageEscape = new mod.cdv.tnpc.entity.ai.DamageEscapeMemory();
     private final TacticalCombat tacticalCombat = new TacticalCombat(this);
@@ -187,6 +193,13 @@ implements IGunOperator {
     }
 
     @Override
+    protected PathNavigation createNavigation(Level level) {
+        var navigation = new GroundPathNavigation(this, level);
+        navigation.setCanOpenDoors(true);
+        return navigation;
+    }
+
+    @Override
     protected void registerGoals() {
         this.fireAtNearestTargetGoal = new FireAtNearestTargetGoal<>(this, 1.0, 8.0f);
 
@@ -227,16 +240,24 @@ implements IGunOperator {
         this.goalSelector.addGoal(6, this.minorRetaliation);
         this.goalSelector.addGoal(7, new mod.cdv.tnpc.companion.CompanionGoal(this));
         this.goalSelector.addGoal(8, new InvestigatePlayerAlertGoal(this));
+        this.goalSelector.addGoal(8, new WalkToTravelDestinationGoal(this));
+        this.goalSelector.addGoal(8, new OpenDoorGoal(this, true) {
+            @Override
+            public boolean canUse() {
+                return super.canUse() && !isOpen();
+            }
+        });
+        this.goalSelector.addGoal(8, new HomeLightingGoal(this));
         this.goalSelector.addGoal(8, new RestAtPoiGoal(this));
         this.goalSelector.addGoal(9, new WaterAvoidingRandomStrollGoal(this, 1.0) {
             @Override
             public boolean canUse() {
-                return getTarget() == null && super.canUse();
+                return getTarget() == null && !CompanionHomes.onHomeOrder(AutoGunOperator.this) && super.canUse();
             }
 
             @Override
             public boolean canContinueToUse() {
-                return getTarget() == null && super.canContinueToUse();
+                return getTarget() == null && !CompanionHomes.onHomeOrder(AutoGunOperator.this) && super.canContinueToUse();
             }
 
             @Override

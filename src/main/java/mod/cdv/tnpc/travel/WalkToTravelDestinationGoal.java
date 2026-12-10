@@ -6,7 +6,6 @@ import mod.cdv.tnpc.entity.AutoGunOperator;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.ai.goal.Goal;
-import net.minecraft.world.entity.ai.navigation.GroundPathNavigation;
 import net.minecraft.world.entity.ai.util.LandRandomPos;
 import net.minecraft.world.phys.Vec3;
 
@@ -14,7 +13,6 @@ public final class WalkToTravelDestinationGoal extends Goal {
     private final AutoGunOperator npc;
     private BlockPos target;
     private long nextPath;
-    private boolean openedDoors;
 
     public WalkToTravelDestinationGoal(AutoGunOperator npc) {
         this.npc = npc;
@@ -29,14 +27,7 @@ public final class WalkToTravelDestinationGoal extends Goal {
         return true;
     }
 
-    @Override public void start() {
-        nextPath = 0;
-        if (CompanionHomes.onHomeOrder(npc) && npc.getNavigation() instanceof GroundPathNavigation navigation
-            && !navigation.getNodeEvaluator().canOpenDoors()) {
-            navigation.setCanOpenDoors(true);
-            openedDoors = true;
-        }
-    }
+    @Override public void start() { nextPath = 0; }
 
     @Override public void tick() {
         var home = CompanionHomes.returnDestination(npc);
@@ -78,9 +69,5 @@ public final class WalkToTravelDestinationGoal extends Goal {
 
     @Override public void stop() {
         npc.getNavigation().stop();
-        if (openedDoors && npc.getNavigation() instanceof GroundPathNavigation navigation) {
-            navigation.setCanOpenDoors(false);
-        }
-        openedDoors = false;
     }
 }
