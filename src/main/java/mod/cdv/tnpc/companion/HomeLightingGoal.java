@@ -53,14 +53,12 @@ public final class HomeLightingGoal extends Goal {
         home = CompanionHomes.home(npc);
         if (home == null || level.dimension() != home.dimension()) return false;
         bounds = CompanionHomes.bounds(npc);
-        if (!CompanionHomes.insideHome(level, bounds, npc.blockPosition())) return false;
+        if (!CompanionHomes.insideHome(level, home, bounds, npc.blockPosition())) return false;
 
-        boolean carrying = CompanionHomes.carryingTorch(npc) && npc.getNpcInventory().hasInCargo(Items.TORCH);
-        CompanionHomes.carryingTorch(npc, carrying);
         var room = CompanionHomes.inspect(level, npc.blockPosition());
         if (room == null) return false;
 
-        fetching = !carrying;
+        fetching = !npc.getNpcInventory().hasInCargo(Items.TORCH);
         // Check that there is work before taking anything from a chest.
         return fetching
             ? room.floor().stream().anyMatch(pos -> bounds.contains(pos) && darkFloor(level, pos)) && planSupply(level, room)
@@ -137,7 +135,7 @@ public final class HomeLightingGoal extends Goal {
         npc.getLookControl().setLookAt(point.x, point.y, point.z);
         if (reachable(work)) {
             var level = (ServerLevel)npc.level();
-            if (CompanionHomes.insideHome(level, bounds, npc.blockPosition())
+            if (CompanionHomes.insideHome(level, home, bounds, npc.blockPosition())
                 && EventHooks.canEntityGrief(level, npc)) {
                 if (fetching) fetchTorch(level);
                 else placeTorch(level);
@@ -170,7 +168,7 @@ public final class HomeLightingGoal extends Goal {
         if (slot < 0 || npc.getNpcInventory().insert(chest.getItem(slot).copyWithCount(1)) != 1) return;
         chest.removeItem(slot, 1);
         chest.setChanged();
-        CompanionHomes.carryingTorch(npc, true);
+        HomeChestAnimation.open(level, work, chest);
         nextCheck = level.getGameTime() + 20;
     }
 
@@ -187,7 +185,6 @@ public final class HomeLightingGoal extends Goal {
             if (level.getBlockState(work).is(Blocks.TORCH)) level.setBlock(work, old, staged);
             return;
         }
-        CompanionHomes.carryingTorch(npc, false);
         level.updateNeighborsAt(work, old.getBlock());
         old.updateIndirectNeighbourShapes(level, work, Block.UPDATE_ALL);
         torch.updateNeighbourShapes(level, work, Block.UPDATE_ALL);

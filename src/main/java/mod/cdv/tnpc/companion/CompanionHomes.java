@@ -54,7 +54,8 @@ public final class CompanionHomes {
     }
 
     public static boolean reached(AutoGunOperator npc, GlobalPos home) {
-        return npc.distanceToSqr(Vec3.atBottomCenterOf(home.pos())) <= 2.25;
+        return npc.blockPosition().getY() == home.pos().getY()
+            && npc.distanceToSqr(Vec3.atBottomCenterOf(home.pos())) <= 2.25;
     }
 
     public static void finishArrival(AutoGunOperator npc) {
@@ -103,8 +104,6 @@ public final class CompanionHomes {
     }
 
     static boolean lighting(AutoGunOperator npc) { return data(npc).getBoolean("lighting"); }
-    static boolean carryingTorch(AutoGunOperator npc) { return data(npc).getBoolean("carryingTorch"); }
-    static void carryingTorch(AutoGunOperator npc, boolean value) { data(npc).putBoolean("carryingTorch", value); }
     static void setLighting(AutoGunOperator npc, boolean value) { data(npc).putBoolean("lighting", value); }
 
     static void decorate(AutoGunOperator npc, JsonObject nodes, JsonArray orders, String ordersId) {
@@ -159,11 +158,11 @@ public final class CompanionHomes {
         if (!onHomeOrder(npc)) return null;
         var home = home(npc);
         if (home == null || home.dimension() != level.dimension()) return null;
-        if (atHome(npc) && (reached(npc, home) || insideHome(level, bounds(npc), npc.blockPosition()))) return null;
+        if (atHome(npc) && (reached(npc, home) || insideHome(level, home, bounds(npc), npc.blockPosition()))) return null;
         return home;
     }
 
-    static boolean insideHome(ServerLevel level, HomeRoom.Bounds bounds, BlockPos pos) {
-        return bounds.contains(pos) && HomeRoom.hasRoof(level, pos);
+    static boolean insideHome(ServerLevel level, GlobalPos home, HomeRoom.Bounds bounds, BlockPos pos) {
+        return pos.getY() == home.pos().getY() && bounds.contains(pos) && HomeRoom.hasRoof(level, pos);
     }
 }
