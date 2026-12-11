@@ -1,15 +1,21 @@
 package mod.cdv.tnpc.client.config;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonPrimitive;
 import com.mojang.logging.LogUtils;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.locale.Language;
+import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.neoforged.fml.loading.FMLPaths;
@@ -20,7 +26,7 @@ final class NpcToggleScreen extends Screen {
     private static final int ROW_HEIGHT = 23;
     private static final int FOOTER = 74;
 
-    private enum View { OPTIONS, SCOPES, SECTIONS }
+    private enum View { OPTIONS, SCOPES, SECTIONS, EDIT }
 
     private final Screen parent;
     @Nullable private ToggleConfigFiles files;
@@ -32,6 +38,10 @@ final class NpcToggleScreen extends Screen {
     private boolean loadingAttempted;
     private Button saveButton;
     private Button backButton;
+    private ToggleConfigFiles.Option editing;
+    private String input = "";
+    private boolean inputTouched;
+    @Nullable private Component inputError;
 
     NpcToggleScreen(Screen parent) {
         super(label("title"));
@@ -74,23 +84,34 @@ final class NpcToggleScreen extends Screen {
                 int half = (rowWidth - 6) / 2;
                 button(faction == null ? label("scope.global") : label("scope.faction", faction),
                     left, 30, half, () -> show(View.SCOPES));
-                button(sectionLabel(section), left + half + 6, 30, rowWidth - half - 6, () -> show(View.SECTIONS));
-                var toggles = section.toggles.stream().filter(t -> faction == null || t.loadoutPath() != null).toList();
+                button(sectionLabel(section), left + half + 6, 30, rowWidth - half - 6, () -> show(View.SECTIONS))
+                    .setTooltip(sectionTooltip(section));
+                var options = section.options.stream().filter(option -> faction == null || option.loadoutPath() != null).toList();
                 int y = ROW_START;
-                for (var toggle : page(toggles)) {
-                    addRenderableWidget(Button.builder(optionLabel(toggle), row -> {
-                        files.cycle(toggle, faction);
+                for (var option : page(options)) {
+                    var caption = optionLabel(option);
+                    addRenderableWidget(Button.builder(caption, row -> {
+                        if (!option.isBoolean()) {
+                            openEditor(option);
+                            return;
+                        }
+                        files.cycle(option, faction);
                         status = null;
-                        row.setMessage(optionLabel(toggle));
+                        var updated = optionLabel(option);
+                        row.setMessage(updated);
+                        row.setTooltip(optionTooltip(option, updated));
                         saveButton.active = files.hasEdits();
+                        saveButton.setTooltip(null);
                         backButton.setMessage(backLabel());
-                    }).bounds(left, y, rowWidth, 20).build());
+                    }).bounds(left, y, rowWidth, 20).tooltip(optionTooltip(option, caption)).build());
                     y += ROW_HEIGHT;
                 }
-                arrows(left, rowWidth, toggles.size());
+                arrows(left, rowWidth, options.size());
+                button(label("reset"), left, height - 69 - ROW_HEIGHT, rowWidth, this::confirmReset);
                 backButton = button(backLabel(), left, height - 30, half, this::onClose);
                 saveButton = button(label("save"), left + half + 6, height - 30, rowWidth - half - 6, this::save);
                 saveButton.active = files.hasEdits();
+                if (status != null) saveButton.setTooltip(Tooltip.create(status));
             }
             case SCOPES -> {
                 var scopes = new ArrayList<>(files.factions());
@@ -108,6 +129,7 @@ final class NpcToggleScreen extends Screen {
                 arrows(left, rowWidth, scopes.size());
                 button(label("back"), left, height - 30, rowWidth, () -> show(View.OPTIONS));
             }
+            case EDIT -> rebuildEditor(left, rowWidth);
             case SECTIONS -> {
                 var sections = sections();
                 int y = ROW_START;
@@ -115,7 +137,7 @@ final class NpcToggleScreen extends Screen {
                     button(sectionLabel(candidate), left, y, rowWidth, () -> {
                         section = candidate;
                         show(View.OPTIONS);
-                    });
+                    }).setTooltip(sectionTooltip(candidate));
                     y += ROW_HEIGHT;
                 }
                 arrows(left, rowWidth, sections.size());
@@ -126,11 +148,14 @@ final class NpcToggleScreen extends Screen {
 
     private List<ToggleConfigFiles.Section> sections() {
         return Arrays.stream(ToggleConfigFiles.Section.values())
-            .filter(candidate -> faction == null || candidate.toggles.stream().anyMatch(t -> t.loadoutPath() != null))
+            .filter(candidate -> faction == null || candidate.options.stream().anyMatch(t -> t.loadoutPath() != null))
             .toList();
     }
 
-    private int rows() { return Math.max(1, (height - ROW_START - FOOTER) / ROW_HEIGHT); }
+    private int rows() {
+        int footer = view == View.OPTIONS ? FOOTER + ROW_HEIGHT : FOOTER;
+        return Math.max(1, (height - ROW_START - footer) / ROW_HEIGHT);
+    }
 
     private <T> List<T> page(List<T> items) {
         page = Math.min(page, Math.max(0, (items.size() - 1) / rows()));
@@ -157,12 +182,143 @@ final class NpcToggleScreen extends Screen {
         rebuild();
     }
 
-    private Component optionLabel(ToggleConfigFiles.Toggle toggle) {
-        var state = faction == null ? files.global(toggle) : files.faction(toggle, faction);
-        Component value = label("value." + state.name().toLowerCase(Locale.ROOT));
-        if (state == ToggleConfigFiles.Choice.INHERIT)
-            value = label("value.inherited", label("value." + files.global(toggle).name().toLowerCase(Locale.ROOT)));
-        return label("option_value", Component.translatable(toggle.labelKey()), value);
+    private void openEditor(ToggleConfigFiles.Option option) {
+        editing = option;
+        var selected = files.selection(option, faction);
+        var effective = selected.inherited() ? files.inherited(option, faction) : selected;
+        input = effective.value() == null ? "" : inputValue(effective.value());
+        inputTouched = effective.value() != null;
+        inputError = null;
+        status = null;
+        view = View.EDIT;
+        rebuild();
+    }
+
+    private void rebuildEditor(int left, int rowWidth) {
+        int half = (rowWidth - 6) / 2;
+        var selected = files.selection(editing, faction);
+        if (faction == null) {
+            button(label("back"), left, height - 30, rowWidth, this::closeEditor);
+        } else {
+            button(label("back"), left, height - 30, half, this::closeEditor);
+            button(label("inherit_action"), left + half + 6, height - 30, rowWidth - half - 6,
+                () -> acceptValue(null)).active = !selected.inherited();
+        }
+
+        List<String> choices = editing.choices();
+        if (!choices.isEmpty()) {
+            int y = ROW_START;
+            for (String choice : choices) {
+                var value = new JsonPrimitive(choice);
+                var choiceButton = button(choiceLabel(choice), left, y, rowWidth, () -> acceptValue(value));
+                choiceButton.active = !value.equals(selected.value());
+                choiceButton.setTooltip(Tooltip.create(label("choice." + choice + ".description")));
+                y += ROW_HEIGHT;
+            }
+            return;
+        }
+
+        String unit = editing.isNumber() ? ConfigOptionRules.unit(editing.globalPath()) : null;
+        int inputWidth = unit == null ? rowWidth : rowWidth - font.width(label("unit." + unit)) - 9;
+        var box = new EditBox(font, left, ROW_START, inputWidth, 20, optionName(editing));
+        box.setMaxLength(Math.max(2048, input.length()));
+        box.setValue(input);
+        box.setTooltip(optionTooltip(editing, optionName(editing)));
+        if (!inputTouched) box.setHint(label("enter_value"));
+        addRenderableWidget(box);
+        var apply = button(label("apply_value"), left, ROW_START + 26, rowWidth, () -> {
+            try {
+                acceptValue(files.parse(editing, input));
+            } catch (ConfigOptionRules.InvalidValue error) {
+                inputError = errorLabel(error);
+            }
+        });
+        box.setResponder(value -> {
+            input = value;
+            inputTouched = true;
+            validateInput(apply);
+        });
+        validateInput(apply);
+        setInitialFocus(box);
+    }
+
+    private void validateInput(Button apply) {
+        inputError = null;
+        apply.active = inputTouched;
+        if (!inputTouched) return;
+        try {
+            files.parse(editing, input);
+        } catch (ConfigOptionRules.InvalidValue error) {
+            inputError = errorLabel(error);
+            apply.active = false;
+        }
+    }
+
+    private void acceptValue(@Nullable JsonPrimitive value) {
+        files.set(editing, faction, value);
+        closeEditor();
+    }
+
+    private void closeEditor() {
+        editing = null;
+        inputError = null;
+        view = View.OPTIONS;
+        rebuild();
+    }
+
+    private Component optionName(ToggleConfigFiles.Option option) {
+        return Component.translatableWithFallback(option.labelKey(), option.key());
+    }
+
+    private Component optionLabel(ToggleConfigFiles.Option option) {
+        return label("option_value", optionName(option), selectedLabel(option));
+    }
+
+    private static Tooltip optionTooltip(ToggleConfigFiles.Option option, Component caption) {
+        String key = option.labelKey() + ".description";
+        if (!Language.getInstance().has(key)) return Tooltip.create(caption, null);
+        var description = Component.translatable(key);
+        return Tooltip.create(caption.copy().append("\n\n").append(description), description);
+    }
+
+    private Component selectedLabel(ToggleConfigFiles.Option option) {
+        var selection = files.selection(option, faction);
+        if (selection.mixed()) return label("value.mixed");
+        if (selection.inherited()) {
+            var inherited = files.inherited(option, faction);
+            return label("value.inherited", inherited.mixed() ? label("value.mixed") : valueLabel(option, inherited.value()));
+        }
+        return valueLabel(option, selection.value());
+    }
+
+    private static Component valueLabel(ToggleConfigFiles.Option option, JsonElement value) {
+        if (option.isBoolean()) return label(ToggleConfigFiles.isOn(value) ? "value.on" : "value.off");
+        String text = inputValue(value);
+        if (option.choices().contains(text)) return choiceLabel(text);
+        if (text.isEmpty()) return label("value.empty");
+        String unit = option.isNumber() ? ConfigOptionRules.unit(option.globalPath()) : null;
+        return unit == null ? Component.literal(text) : label("value.with_unit", text, label("unit." + unit));
+    }
+
+    private static String inputValue(JsonElement value) {
+        return value.isJsonPrimitive() ? value.getAsString() : value.toString();
+    }
+
+    private static Component choiceLabel(String choice) {
+        return label("choice." + choice);
+    }
+
+    private static Component errorLabel(ConfigOptionRules.InvalidValue error) {
+        if (error.key.equals("order") || error.key.equals("order_strict")) {
+            String section = (String) error.arguments[0];
+            String lower = (String) error.arguments[2];
+            String upper = (String) error.arguments[3];
+            return label("error." + error.key, label("section." + section), error.arguments[1],
+                Component.translatableWithFallback("tacznpcs.config.option." + section + "." + lower, lower),
+                Component.translatableWithFallback("tacznpcs.config.option." + section + "." + upper, upper))
+                .withStyle(ChatFormatting.RED);
+        }
+        return label("error." + error.key, error.arguments).withStyle(ChatFormatting.RED);
     }
 
     private Button button(Component message, int x, int y, int w, Runnable action) {
@@ -177,11 +333,32 @@ final class NpcToggleScreen extends Screen {
         return label("section." + section.id);
     }
 
+    private static Tooltip sectionTooltip(ToggleConfigFiles.Section section) {
+        return Tooltip.create(label("section." + section.id + ".description"));
+    }
+
+    private void confirmReset() {
+        if (files == null || worldOpen()) return;
+        var selectedSection = section;
+        var selectedFaction = faction;
+        var title = label("reset_title", sectionLabel(selectedSection));
+        var message = selectedFaction == null ? label("reset_global") : label("reset_faction", selectedFaction);
+        minecraft.setScreen(new ConfirmScreen(confirmed -> {
+            if (confirmed && !worldOpen()) {
+                boolean pending = files.reset(selectedSection, selectedFaction);
+                status = label(pending ? "reset_pending" : "reset_at_defaults").withStyle(ChatFormatting.YELLOW);
+            }
+            minecraft.setScreen(this);
+        }, title, message, label("reset_confirm"), CommonComponents.GUI_CANCEL));
+    }
+
     private void save() {
         if (files == null || worldOpen()) return;
         try {
             files.save();
             status = label("saved").withStyle(ChatFormatting.GREEN);
+        } catch (ConfigOptionRules.InvalidValue error) {
+            status = errorLabel(error);
         } catch (IOException | RuntimeException error) {
             LogUtils.getLogger().error("Could not save NPC settings", error);
             status = label("save_failed").withStyle(ChatFormatting.RED);
@@ -191,7 +368,8 @@ final class NpcToggleScreen extends Screen {
 
     @Override
     public void onClose() {
-        minecraft.setScreen(parent);
+        if (view == View.EDIT) closeEditor();
+        else minecraft.setScreen(parent);
     }
 
     @Override
@@ -201,13 +379,29 @@ final class NpcToggleScreen extends Screen {
             case OPTIONS -> title;
             case SCOPES -> label("pick_scope");
             case SECTIONS -> label("pick_section");
+            case EDIT -> optionName(editing);
         };
         graphics.drawCenteredString(font, heading, width / 2, 15, 0xffffff);
+        if (view == View.EDIT) {
+            graphics.drawCenteredString(font, label("current_value", selectedLabel(editing)), width / 2, 33, 0xffffff);
+            if (editing.isNumber()) {
+                String unit = ConfigOptionRules.unit(editing.globalPath());
+                if (unit != null) {
+                    int right = (width + Math.min(410, width - 24)) / 2;
+                    var caption = label("unit." + unit);
+                    graphics.drawString(font, caption, right - font.width(caption), ROW_START + 6, 0xffffff);
+                }
+            }
+            if (inputError != null) graphics.drawWordWrap(font, inputError, 16, ROW_START + 52, width - 32, 0xffffff);
+        }
         if (status != null) {
             if (files == null) {
                 graphics.drawWordWrap(font, status, 18, 45, width - 36, 0xffffff);
             } else {
-                graphics.drawCenteredString(font, status, width / 2, height - 44, 0xffffff);
+                var lines = font.split(status, width - 24);
+                for (int i = 0; i < Math.min(lines.size(), 2); i++) {
+                    graphics.drawCenteredString(font, lines.get(i), width / 2, height - 48 + i * 9, 0xffffff);
+                }
             }
         }
     }
