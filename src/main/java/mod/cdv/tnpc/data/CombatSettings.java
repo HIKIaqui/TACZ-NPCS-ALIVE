@@ -44,6 +44,11 @@ public final class CombatSettings {
         List.of(new Point(0, 1), new Point(15, 1.4), new Point(35, 2.5), new Point(60, 4)), SEED_WEAPON, Map.of());
     public static final Profile DEFAULTS = parse(JsonParser.parseString(DEFAULT_JSON).getAsJsonObject(), SEED);
     private CombatSettings() {}
+
+    public static boolean isValidGunId(String id) {
+        return id.length() <= 256 && id.matches("[a-z0-9_.-]+:[a-z0-9/._-]+");
+    }
+
     public static Profile parse(JsonObject o, Profile fallback) {
         keys(o, Set.of("reactionTimeTicks", "targetMemoryTicks", "aimDistance", "baseAimErrorDegrees",
             "accuracyByDistance", "shotIntervalTicks", "burstShots", "burstPauseTicks", "weapons", "weaponModifiers","friendlyFire"));
@@ -80,7 +85,7 @@ public final class CombatSettings {
             if(entries.size()>1024)throw new IllegalArgumentException("Too many weapon modifiers");
             for(var entry:entries.entrySet()) {
                 String id=entry.getKey();
-                if(id.length()>256 || !id.matches("[a-z0-9_.-]+:[a-z0-9/._-]+"))
+                if(!isValidGunId(id))
                     throw new IllegalArgumentException("Invalid weapon GunId: "+id);
                 var m=entry.getValue().getAsJsonObject();
                 keys(m,Set.of("aimDistancePercent","baseAimErrorDegreesPercent","accuracyByDistancePercent",

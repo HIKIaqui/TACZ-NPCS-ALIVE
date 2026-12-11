@@ -24,7 +24,7 @@ public final class DefaultConfigJson {
            "damageReduction":{"enabled":true,"allies":{"enabled":true,"damagePercent":50},
              "nearbyAllies":{"enabled":true,"withinBlocks":6,"damagePercent":25},
              "companionGroup":{"enabled":true,"damagePercent":10}}},
-         "weaponModifiers":{"tacz:minigun":{"burstShotsPercent":500,"shotIntervalTicksPercent":25}},
+         "weaponModifiers":{},
          "weapons":{
            "pistol":{"shotIntervalTicks":{"min":4,"max":8},"burstPauseTicks":{"min":16,"max":32}},
            "smg":{"shotIntervalTicks":{"min":2,"max":4},"burstShots":{"min":1,"max":3},"burstPauseTicks":{"min":20,"max":36}},

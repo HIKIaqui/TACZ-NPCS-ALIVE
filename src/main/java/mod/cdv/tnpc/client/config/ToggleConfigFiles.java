@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import mod.cdv.tnpc.data.CombatSettings;
 import mod.cdv.tnpc.data.DefaultConfigJson;
 import mod.cdv.tnpc.data.NpcRelations;
@@ -33,6 +34,10 @@ import mod.cdv.tnpc.reputation.ReputationConfig;
 import org.jetbrains.annotations.Nullable;
 
 final class ToggleConfigFiles {
+    static final List<String> WEAPON_MODIFIERS = List.of("combat", "weaponModifiers");
+    private static final List<String> MODIFIER_FIELDS = List.of("aimDistancePercent", "baseAimErrorDegreesPercent",
+        "accuracyByDistancePercent", "shotIntervalTicksPercent", "burstShotsPercent", "burstPauseTicksPercent");
+
     private static final Gson GSON = new GsonBuilder().serializeNulls().setPrettyPrinting().disableHtmlEscaping().create();
 
     enum Section {
@@ -63,7 +68,22 @@ final class ToggleConfigFiles {
 
     record Option(Section section, List<String> globalPath, @Nullable List<String> loadoutPath, JsonPrimitive defaultValue) {
         String key() { return String.join(".", globalPath); }
-        String labelKey() { return "tacznpcs.config.option." + section.id + "." + key(); }
+        String labelKey() {
+            String name = isGunModifier() ? "combat.weaponModifiers." + globalPath.getLast() : key();
+            return "tacznpcs.config.option." + section.id + "." + name;
+        }
+
+        boolean isGunModifier() {
+            return section == Section.BEHAVIOR && globalPath.size() == 4
+                && globalPath.subList(0, 2).equals(WEAPON_MODIFIERS);
+        }
+
+        List<String> group() {
+            // Keep both endpoints of a numeric range together with its other combat settings.
+            String leaf = globalPath.getLast();
+            int depth = globalPath.size() > 1 && (leaf.equals("min") || leaf.equals("max")) ? 2 : 1;
+            return globalPath.subList(0, globalPath.size() - depth);
+        }
         boolean isBoolean() { return defaultValue.isBoolean(); }
         boolean isNumber() { return defaultValue.isNumber(); }
 
@@ -104,6 +124,14 @@ final class ToggleConfigFiles {
 
     private void checkOptionPaths(Section section, JsonObject json) throws IOException {
         try {
+            if (section == Section.BEHAVIOR) {
+                checkModifierMap(json, WEAPON_MODIFIERS);
+                for (var members : factions.values()) {
+                    for (String loadout : members) {
+                        checkModifierMap(json, appendAll(List.of("loadouts", loadout), WEAPON_MODIFIERS));
+                    }
+                }
+            }
             for (var option : section.options) {
                 field(json, option.globalPath());
                 if (option.loadoutPath() == null) continue;
@@ -114,6 +142,11 @@ final class ToggleConfigFiles {
         } catch (IllegalStateException error) {
             throw new IOException("Invalid settings object in " + section.fileName, error);
         }
+    }
+
+    private static void checkModifierMap(JsonObject json, List<String> path) {
+        var map = field(json, path);
+        if (map != null && !map.isJsonObject()) throw new IllegalStateException("Expected a weapon modifiers object");
     }
 
     List<String> factions() { return factions.keySet().stream().sorted().toList(); }
@@ -178,8 +211,69 @@ final class ToggleConfigFiles {
         }
     }
 
+    List<String> modifierGunIds(@Nullable String faction) {
+        var ids = new TreeSet<String>();
+        collectGunIds(ids, WEAPON_MODIFIERS);
+        if (faction != null) {
+            for (String loadout : factions.get(faction)) {
+                collectGunIds(ids, appendAll(List.of("loadouts", loadout), WEAPON_MODIFIERS));
+            }
+        }
+        return List.copyOf(ids);
+    }
+
+    private void collectGunIds(Set<String> ids, List<String> group) {
+        var candidateIds = new HashSet<String>();
+        var baseline = startingValue(new Address(Section.BEHAVIOR, group));
+        if (baseline != null) candidateIds.addAll(baseline.getAsJsonObject().keySet());
+        for (var address : edits.keySet()) {
+            var path = address.path();
+            if (address.section() == Section.BEHAVIOR && path.size() == group.size() + 1
+                && path.subList(0, group.size()).equals(group)) candidateIds.add(path.getLast());
+        }
+        for (String id : candidateIds) {
+            var value = current(new Address(Section.BEHAVIOR, appendAll(group, List.of(id))));
+            if (value != null) ids.add(id);
+        }
+    }
+
+    static List<Option> modifierOptions(String gunId) {
+        return MODIFIER_FIELDS.stream().map(name -> {
+            var path = appendAll(WEAPON_MODIFIERS, List.of(gunId, name));
+            return new Option(Section.BEHAVIOR, path, path, new JsonPrimitive(100));
+        }).toList();
+    }
+
+    static String parseGunId(String input) {
+        String id = input.strip();
+        if (!CombatSettings.isValidGunId(id)) throw new ConfigOptionRules.InvalidValue("gun_id");
+        return id;
+    }
+
+    void addModifier(String gunId, @Nullable String faction) {
+        for (var address : modifierAddresses(parseGunId(gunId), faction)) {
+            if (current(address) == null) set(address, new JsonObject());
+        }
+    }
+
+    boolean hasModifier(String gunId, @Nullable String faction) {
+        return modifierAddresses(gunId, faction).stream().anyMatch(address -> current(address) != null);
+    }
+
+    void removeModifier(String gunId, @Nullable String faction) {
+        for (var address : modifierAddresses(gunId, faction)) set(address, null);
+    }
+
+    private List<Address> modifierAddresses(String gunId, @Nullable String faction) {
+        var path = appendAll(WEAPON_MODIFIERS, List.of(gunId));
+        if (faction == null) return List.of(new Address(Section.BEHAVIOR, path));
+        return factions.get(faction).stream()
+            .map(loadout -> new Address(Section.BEHAVIOR, appendAll(List.of("loadouts", loadout), path)))
+            .toList();
+    }
+
     JsonElement global(Option option) {
-        JsonElement value = current(new Address(option.section(), option.globalPath()));
+        JsonElement value = optionValue(option, new Address(option.section(), option.globalPath()));
         if (value != null) return value;
         var shared = weaponDefaultPath(option);
         if (shared != null) {
@@ -192,9 +286,9 @@ final class ToggleConfigFiles {
     Selection selection(Option option, @Nullable String faction) {
         if (faction == null) return new Selection(global(option), false);
         List<String> loadouts = factions.get(faction);
-        JsonElement first = current(loadoutAddress(option, loadouts.getFirst()));
+        JsonElement first = optionValue(option, loadoutAddress(option, loadouts.getFirst()));
         for (String loadout : loadouts) {
-            if (!sameValue(first, current(loadoutAddress(option, loadout)))) return new Selection(null, true);
+            if (!sameValue(first, optionValue(option, loadoutAddress(option, loadout)))) return new Selection(null, true);
         }
         return new Selection(first, false);
     }
@@ -231,6 +325,12 @@ final class ToggleConfigFiles {
     }
 
     void set(Option option, @Nullable String faction, @Nullable JsonPrimitive value) {
+        if (option.isGunModifier()) {
+            for (var address : modifierAddresses(option.globalPath().get(2), faction)) {
+                setModifierField(address, option.globalPath().getLast(), value);
+            }
+            return;
+        }
         if (faction == null) {
             var address = new Address(option.section(), option.globalPath());
             if (startingValue(address) == null && sameValue(value, builtIn(option))
@@ -279,7 +379,23 @@ final class ToggleConfigFiles {
         return field(base, address.path());
     }
 
-    private void set(Address address, @Nullable JsonPrimitive value) {
+    private @Nullable JsonElement optionValue(Option option, Address address) {
+        if (!option.isGunModifier()) return current(address);
+        var path = address.path();
+        var entry = current(new Address(address.section(), path.subList(0, path.size() - 1)));
+        return entry == null || !entry.isJsonObject() ? null : entry.getAsJsonObject().get(path.getLast());
+    }
+
+    private void setModifierField(Address address, String name, @Nullable JsonPrimitive value) {
+        var entry = current(address);
+        if (entry == null && value == null) return;
+        var changed = entry == null || !entry.isJsonObject() ? new JsonObject() : entry.getAsJsonObject().deepCopy();
+        if (value == null) changed.remove(name);
+        else changed.add(name, value);
+        set(address, changed);
+    }
+
+    private void set(Address address, @Nullable JsonElement value) {
         if (sameValue(value, startingValue(address))) edits.remove(address);
         else edits.put(address, value == null ? JsonNull.INSTANCE : value);
     }
@@ -483,6 +599,7 @@ final class ToggleConfigFiles {
             String key = entry.getKey();
             if (prefix.isEmpty() && !isGlobalKey(key)) continue;
             List<String> path = appendAll(prefix, List.of(key));
+            if (section.id.equals("behavior") && path.equals(WEAPON_MODIFIERS)) continue;
             var value = entry.getValue();
             if (value.isJsonObject()) {
                 collect(section, value.getAsJsonObject(), path, globalRoot, output);
