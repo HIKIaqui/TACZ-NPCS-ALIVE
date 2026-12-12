@@ -21,10 +21,11 @@ public final class CompanionHomes {
     private static final String HOME = "home";
     private static final int RETURNING = 1;
     private static final int AT_HOME = 2;
+    private static final int SCAVENGING = 3;
 
     private CompanionHomes() {}
 
-    private static CompoundTag data(AutoGunOperator npc) {
+    static CompoundTag data(AutoGunOperator npc) {
         return Companions.data(npc).getCompound(HOME);
     }
 
@@ -60,10 +61,12 @@ public final class CompanionHomes {
 
     public static void finishArrival(AutoGunOperator npc) {
         if (onHomeOrder(npc)) data(npc).putInt("mode", AT_HOME);
+        CompanionExpeditions.clearDeparture(npc);
     }
 
     public static void cancelOrder(AutoGunOperator npc) {
         if (onHomeOrder(npc)) data(npc).remove("mode");
+        CompanionExpeditions.clearDeparture(npc);
     }
 
     @Nullable static HomeRoom.Room inspect(ServerLevel level, BlockPos start) {
@@ -83,16 +86,26 @@ public final class CompanionHomes {
         home.putInt("maxX", bounds.maxX());
         home.putInt("minZ", bounds.minZ());
         home.putInt("maxZ", bounds.maxZ());
+        npc.getNpcInventory().releaseFarmHarvest();
         Companions.data(npc).put(HOME, home);
         npc.getNavigation().stop();
         return true;
     }
 
     static void startReturn(AutoGunOperator npc) {
+        CompanionExpeditions.clearDeparture(npc);
+        startOrder(npc, RETURNING);
+    }
+
+    static void startScavenging(AutoGunOperator npc) {
+        startOrder(npc, SCAVENGING);
+    }
+
+    private static void startOrder(AutoGunOperator npc, int mode) {
         var companion = Companions.data(npc);
         companion.putBoolean("waiting", false);
         companion.putBoolean("catchingUp", false);
-        data(npc).putInt("mode", RETURNING);
+        data(npc).putInt("mode", mode);
         npc.getNavigation().stop();
         npc.setSprinting(false);
         npc.endResting();
@@ -120,6 +133,35 @@ public final class CompanionHomes {
         var choices = new JsonArray();
         choices.add(Companions.action(lighting(npc) ? "Stop lighting the house." : "Light the house.",
             ORDER_PREFIX + (lighting(npc) ? "lighting_off" : "lighting_on")));
+        String farmingId = "tnpc_manage_farming";
+        while (nodes.has(farmingId) || ordersId.equals(farmingId) || manageId.equals(farmingId)) farmingId = "_" + farmingId;
+        var farming = new JsonObject();
+        farming.addProperty("text", "What should I do with the crops?");
+        var farmChoices = new JsonArray();
+        boolean farmingEnabled = HomeFarms.enabled(npc);
+        farmChoices.add(Companions.action(farmingEnabled ? "Stop farming." : "Start farming.",
+            ORDER_PREFIX + (farmingEnabled ? "farm_stop" : "farm_start")));
+        farmChoices.add(Companions.action("Take care of this farm.", ORDER_PREFIX + "farm_here"));
+        farmChoices.add(Companions.action("Set a farming chest.", ORDER_PREFIX + "farm_chest"));
+        if (HomeChestOrders.target(npc, HomeChestOrders.Purpose.FARM) != null) {
+            farmChoices.add(Companions.action("Use automatic chest selection.", ORDER_PREFIX + "farm_auto_chests"));
+        }
+        farmChoices.add(Companions.link("Back.", manageId));
+        farming.add("choices", farmChoices);
+        nodes.add(farmingId, farming);
+        choices.add(Companions.link("About Farming", farmingId));
+        String scavengingId = "tnpc_manage_scavenging";
+        while (nodes.has(scavengingId) || ordersId.equals(scavengingId) || manageId.equals(scavengingId))
+            scavengingId = "_" + scavengingId;
+        var scavenging = new JsonObject();
+        scavenging.addProperty("text", "What should I do about supplies?");
+        var scavengingChoices = new JsonArray();
+        scavengingChoices.add(Companions.action("Go look for supplies.", ORDER_PREFIX + "scavenge"));
+        scavengingChoices.add(Companions.action("Set a loot chest.", ORDER_PREFIX + "loot_chest"));
+        scavengingChoices.add(Companions.link("Back.", manageId));
+        scavenging.add("choices", scavengingChoices);
+        nodes.add(scavengingId, scavenging);
+        choices.add(Companions.link("About Scavenging", scavengingId));
         choices.add(Companions.action("Set a new home here.", ORDER_PREFIX + "set"));
         choices.add(Companions.link("Back.", ordersId));
         menu.add("choices", choices);
@@ -142,6 +184,25 @@ public final class CompanionHomes {
                 startReturn(npc);
                 yield null;
             }
+            case ORDER_PREFIX + "scavenge" -> CompanionExpeditions.start(npc, player, level);
+            case ORDER_PREFIX + "loot_chest" -> {
+                HomeChestOrders.begin(npc, player, HomeChestOrders.Purpose.LOOT);
+                yield null;
+            }
+            case ORDER_PREFIX + "farm_chest" -> {
+                HomeChestOrders.begin(npc, player, HomeChestOrders.Purpose.FARM);
+                yield null;
+            }
+            case ORDER_PREFIX + "farm_auto_chests" -> {
+                HomeChestOrders.clear(npc, player, HomeChestOrders.Purpose.FARM);
+                yield null;
+            }
+            case ORDER_PREFIX + "farm_start" -> HomeFarms.start(npc, level, false);
+            case ORDER_PREFIX + "farm_here" -> HomeFarms.start(npc, level, true);
+            case ORDER_PREFIX + "farm_stop" -> {
+                HomeFarms.stop(npc);
+                yield null;
+            }
             case ORDER_PREFIX + "lighting_on" -> {
                 setLighting(npc, true);
                 yield null;
@@ -158,7 +219,8 @@ public final class CompanionHomes {
         if (!onHomeOrder(npc)) return null;
         var home = home(npc);
         if (home == null || home.dimension() != level.dimension()) return null;
-        if (atHome(npc) && (reached(npc, home) || insideHome(level, home, bounds(npc), npc.blockPosition()))) return null;
+        if (mode(npc) == SCAVENGING) return CompanionExpeditions.waypoint(npc);
+        if (atHome(npc) && (npc.doingHomeWork() || reached(npc, home) || insideHome(level, home, bounds(npc), npc.blockPosition()))) return null;
         return home;
     }
 

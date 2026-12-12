@@ -33,12 +33,13 @@ public final class Companions {
     }
     public static Vec3 anchor(AutoGunOperator npc) { var t=npc.getPersistentData().getCompound(KEY);return new Vec3(t.getDouble("x"),t.getDouble("y"),t.getDouble("z")); }
     public static ServerPlayer leader(AutoGunOperator npc) { var id=owner(npc);return id==null || npc.level().getServer()==null ? null : npc.level().getServer().getPlayerList().getPlayer(id); }
-    public static void dismiss(AutoGunOperator npc) { CompanionCombat.clearSupport(npc);npc.getPersistentData().remove(KEY);npc.syncCompanionOwner(null);npc.getNavigation().stop();npc.setSprinting(false); }
+    public static void dismiss(AutoGunOperator npc) { npc.getNpcInventory().releaseFarmHarvest();npc.getNpcInventory().releaseExpeditionLoot();CompanionCombat.clearSupport(npc);npc.getPersistentData().remove(KEY);npc.syncCompanionOwner(null);npc.getNavigation().stop();npc.setSprinting(false); }
     public static void tick(AutoGunOperator npc) {
         UUID owner = owner(npc);
         npc.syncCompanionOwner(owner);
         if (owner == null) return;
         CompanionCombat.update(npc);
+        CompanionExpeditions.tick(npc);
         if(npc.tickCount%20!=0)return;
         var p=leader(npc);
         if(p!=null && (npc.getTarget()==p || npc.isOpposedTo(p))) dismiss(npc);

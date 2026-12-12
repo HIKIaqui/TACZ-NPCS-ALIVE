@@ -2,6 +2,7 @@ package mod.cdv.tnpc.travel;
 
 import java.util.*;
 import mod.cdv.tnpc.companion.CompanionHomes;
+import mod.cdv.tnpc.companion.CompanionExpeditions;
 import mod.cdv.tnpc.companion.Companions;
 import mod.cdv.tnpc.dialogue.NpcConversations;
 import mod.cdv.tnpc.entity.AutoGunOperator;
@@ -31,9 +32,11 @@ public final class NpcTravel {
     private static MinecraftServer queueServer;
     private static final ArrayDeque<UUID> queue = new ArrayDeque<>();
     private static final Set<UUID> scheduled = new HashSet<>();
+    private static final Set<UUID> urgentReturns = new HashSet<>();
+    private static final int EXPEDITION_TICKS = 24_000;
     private static boolean snapshotting;
     private NpcTravel() {}
-    public static void reset() { queueServer = null; queue.clear(); scheduled.clear(); snapshotting = false; }
+    public static void reset() { queueServer = null; queue.clear(); scheduled.clear(); urgentReturns.clear(); snapshotting = false; }
     static void recordChanged(UUID id) {
         if (queueServer != null && scheduled.add(id)) queue.addLast(id);
     }
@@ -83,6 +86,10 @@ public final class NpcTravel {
 
     public static void onUnload(AutoGunOperator npc, ServerLevel level) {
         if (Companions.active(npc)) {
+            if (CompanionExpeditions.waypoint(npc) != null) {
+                CompanionExpeditions.depart(npc, level, true);
+                return;
+            }
             GlobalPos home = CompanionHomes.returnDestination(npc);
             if (home != null && npc.getHealth() > 0 && !npc.isNoAi() && !npc.isPassenger()
                 && !npc.isVehicle() && !npc.isLeashed()) {
@@ -103,8 +110,43 @@ public final class NpcTravel {
         return commitDeparture(npc, level, alreadyUnloaded, null, false);
     }
 
+    public static boolean departExpedition(AutoGunOperator npc, ServerLevel level, boolean unloaded, GlobalPos home,
+                                           UUID owner, @Nullable ResourceLocation biome, long seed, boolean slept) {
+        long time = now(level.getServer());
+        var expedition = new TravelLedger.Expedition(owner, slept ? time : TravelMath.credit(time, EXPEDITION_TICKS), biome, seed);
+        if (!commitDeparture(npc, level, unloaded, home, true, expedition)) return false;
+        if (slept) urgentReturns.add(npc.getUUID());
+        return true;
+    }
+
+    public static void returnExpeditionsFor(MinecraftServer server, UUID owner) {
+        var ledger = TravelLedger.get(server);
+        long time = now(server);
+        boolean changed = false;
+        for (var entry : ledger.entries()) {
+            if (entry.phase != TravelOwnership.Phase.TRAVELLING || entry.recall || entry.expedition == null
+                || !entry.expedition.owner().equals(owner)) continue;
+            entry.expedition = entry.expedition.returningAt(time);
+            urgentReturns.add(entry.uuid);
+            changed = true;
+        }
+        if (!changed) return;
+        ledger.setDirty();
+        try {
+            ledger.flush(server);
+        } catch (java.io.UncheckedIOException failure) {
+            com.mojang.logging.LogUtils.getLogger().error("Could not save expedition return times", failure);
+        }
+    }
+
     private static boolean commitDeparture(AutoGunOperator npc, ServerLevel level, boolean alreadyUnloaded,
                                             @Nullable GlobalPos destination, boolean homeReturn) {
+        return commitDeparture(npc, level, alreadyUnloaded, destination, homeReturn, null);
+    }
+
+    private static boolean commitDeparture(AutoGunOperator npc, ServerLevel level, boolean alreadyUnloaded,
+                                            @Nullable GlobalPos destination, boolean homeReturn,
+                                            @Nullable TravelLedger.Expedition expedition) {
         var ledger = TravelLedger.get(level.getServer());
         var old = ledger.get(npc.getUUID());
         if (old != null && old.phase == TravelOwnership.Phase.TRAVELLING) return false;
@@ -117,6 +159,7 @@ public final class NpcTravel {
             level.dimension().location().toString(), saved, now(level.getServer()));
         entry.destination = destination;
         entry.homeReturn = homeReturn;
+        entry.expedition = expedition;
         ledger.put(entry);
         try { ledger.flush(level.getServer()); }
         catch (java.io.UncheckedIOException failure) {
@@ -164,6 +207,7 @@ public final class NpcTravel {
         }
     }
     public static void tick(MinecraftServer server) {
+        if (!urgentReturns.isEmpty()) resolveUrgentReturns(server);
         if (now(server) % TravelConfig.settings().intervalTicks() != 0) return;
         var ledger = TravelLedger.get(server);
         if (queueServer != server) {
@@ -195,6 +239,22 @@ public final class NpcTravel {
             }
         }
     }
+    private static void resolveUrgentReturns(MinecraftServer server) {
+        var ledger = TravelLedger.get(server);
+        var targets = List.copyOf(urgentReturns);
+        urgentReturns.clear();
+        for (UUID id : targets) {
+            var entry = ledger.get(id);
+            if (entry == null || entry.phase != TravelOwnership.Phase.TRAVELLING || entry.recall || entry.expedition == null)
+                continue;
+            try {
+                resolveHome(entry, server, ledger);
+            } catch (RuntimeException failure) {
+                com.mojang.logging.LogUtils.getLogger().error("Expedition return remains pending: {}", id, failure);
+            }
+        }
+    }
+
     private static AutoGunOperator restore(TravelLedger.Entry e, ServerLevel level) {
         var npc = new AutoGunOperator(AutoGunOperator.NPC_TYPE, level);
         npc.load(e.npc.copy()); npc.setUUID(e.uuid); npc.getPersistentData().putLong(EPOCH, e.epoch);
@@ -228,18 +288,24 @@ public final class NpcTravel {
         }
     }
     private static void resolveHome(TravelLedger.Entry entry, MinecraftServer server, TravelLedger ledger) {
-        if (entry.destination == null) return;
+        var expedition = entry.expedition;
+        if (entry.destination == null || (expedition != null && !expedition.isDue(now(server)))) return;
         var level = server.getLevel(entry.destination.dimension());
         BlockPos anchor = entry.destination.pos();
         if (level == null || !ready(level, anchor)) return;
         var npc = restore(entry, level);
-        if (!entry.destination.equals(CompanionHomes.returnDestination(npc))) return;
+        var home = expedition == null ? CompanionHomes.returnDestination(npc) : CompanionHomes.home(npc);
+        if (!entry.destination.equals(home)) return;
 
         for (BlockPos pos : BlockPos.withinManhattan(anchor, 1, 0, 1)) {
             if (!safe(level, npc, pos)) continue;
             Vec3 point = Vec3.atBottomCenterOf(pos);
             npc.moveTo(point.x, point.y, point.z, npc.getYRot(), 0);
             CompanionHomes.finishArrival(npc);
+            if (expedition != null) {
+                var loot = mod.cdv.tnpc.offline.OfflineLoot.expeditionLoot(expedition.biome(), npc.getTemplateId(), expedition.seed());
+                npc.getNpcInventory().storeExpeditionLoot(loot);
+            }
             npc.getOfflineActions().observe(npc, level);
             commitArrival(entry, npc, level, ledger);
             return;

@@ -2,6 +2,7 @@ package mod.cdv.tnpc.travel;
 
 import java.util.EnumSet;
 import mod.cdv.tnpc.companion.CompanionHomes;
+import mod.cdv.tnpc.companion.CompanionExpeditions;
 import mod.cdv.tnpc.entity.AutoGunOperator;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -32,6 +33,11 @@ public final class WalkToTravelDestinationGoal extends Goal {
     @Override public void start() { nextPath = 0; }
 
     @Override public void tick() {
+        var expedition = CompanionExpeditions.waypoint(npc);
+        if (expedition != null && npc.level() instanceof ServerLevel level && CompanionHomes.reached(npc, expedition)) {
+            CompanionExpeditions.depart(npc, level, false);
+            return;
+        }
         var home = CompanionHomes.returnDestination(npc);
         if (home != null && home.dimension() == npc.level().dimension() && CompanionHomes.reached(npc, home)) {
             CompanionHomes.finishArrival(npc);

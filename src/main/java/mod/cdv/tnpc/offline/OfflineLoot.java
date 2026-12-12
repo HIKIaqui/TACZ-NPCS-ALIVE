@@ -121,13 +121,20 @@ public final class OfflineLoot {
         }
         return new Table(file, pools);
     }
-    private static Table tableFor(AutoGunOperator npc) {
-        var biome = npc.level().getBiome(npc.blockPosition()).unwrapKey().map(ResourceKey::location).orElse(null);
-        return current.select(biome);
+    public static ResourceLocation biomeAt(AutoGunOperator npc) {
+        return npc.level().getBiome(npc.blockPosition()).unwrapKey().map(ResourceKey::location).orElse(null);
     }
     public static boolean hasPools(AutoGunOperator npc) {
-        Table table = tableFor(npc);
+        return hasPools(biomeAt(npc));
+    }
+    public static boolean hasPools(ResourceLocation biome) {
+        Table table = current.select(biome);
         return table != null && !table.pools.isEmpty();
+    }
+
+    public static List<ItemStack> expeditionLoot(ResourceLocation biome, String loadout, long seed) {
+        var table = current.select(biome);
+        return table == null ? List.of() : choose(roll(table, RandomSource.create(seed)), NpcInventoryConfig.forLoadout(loadout));
     }
     public static List<ItemStack> roll(Table table, RandomSource random) {
         List<ItemStack> result = new ArrayList<>();
@@ -150,7 +157,7 @@ public final class OfflineLoot {
         return found.stream().filter(preferences::interested).map(ItemStack::copy).toList();
     }
     public static boolean loot(AutoGunOperator npc) {
-        Table table = tableFor(npc);
+        Table table = current.select(biomeAt(npc));
         if (table == null || table.pools.isEmpty()) return false;
         // Generate every candidate before consulting interests: no weight adjustment or free reroll.
         List<ItemStack> found = roll(table, npc.getRandom());

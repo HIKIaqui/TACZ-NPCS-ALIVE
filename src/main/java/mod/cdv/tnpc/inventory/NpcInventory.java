@@ -14,11 +14,15 @@ import net.minecraft.world.item.UseAnim;
 public final class NpcInventory {
     private final AutoGunOperator owner;
     private final List<ItemStack> cargo=new ArrayList<>();
+    // Keep the current delivery separate so the house task only deposits what it harvested.
+    private final List<ItemStack> farmHarvest = new ArrayList<>();
+    private final List<ItemStack> expeditionLoot = new ArrayList<>();
     private final Map<UUID,Long> retry=new LinkedHashMap<>();
     public NpcInventory(AutoGunOperator owner) { this.owner=owner; }
     private NpcInventoryConfig.Profile settings() { return NpcInventoryConfig.forLoadout(owner.getTemplateId()); }
     public List<ItemStack> cargoSnapshot() { return cargo.stream().filter(s->!s.isEmpty()).map(ItemStack::copy).toList(); }
     public boolean hasCargo() {
+        if (!farmHarvest.isEmpty() || !expeditionLoot.isEmpty()) return true;
         for (ItemStack stack : cargo) if (!stack.isEmpty()) return true;
         return false;
     }
@@ -38,6 +42,8 @@ public final class NpcInventory {
     }
     public List<ItemStack> allItems() {
         List<ItemStack> all=new ArrayList<>(cargoSnapshot());
+        all.addAll(farmHarvest());
+        all.addAll(expeditionLoot());
         for(EquipmentSlot slot:EquipmentSlot.values()) { var stack=owner.getItemBySlot(slot); if(!stack.isEmpty()) all.add(stack.copy()); }
         return all;
     }
@@ -118,12 +124,81 @@ public final class NpcInventory {
     }
     /** Commit/restore only: callers validate physical transfers before replacing cargo. */
     public void replaceCargo(List<ItemStack> stacks) { cargo.clear(); for(var stack:stacks) if(!stack.isEmpty()) cargo.add(stack.copy()); }
-    public List<ItemStack> drainCargo() { var result=cargoSnapshot(); cargo.clear(); return result; }
-    public void save(CompoundTag tag,HolderLookup.Provider registries) {
-        var list=new ListTag(); for(var stack:cargo) if(!stack.isEmpty()) list.add(stack.save(registries)); tag.put("tnpcInventory",list);
+    public List<ItemStack> farmHarvest() { return InventoryExchange.copy(farmHarvest); }
+    public boolean canCarryFarmHarvest(List<ItemStack> stacks) {
+        if (!farmHarvest.isEmpty()) return false;
+        var planned = InventoryExchange.copy(cargo);
+        for (var stack : stacks) InventoryExchange.insert(planned, stack);
+        return planned.size() <= Math.max(settings().maxCargoSlots() - expeditionLoot.size(), cargo.size());
     }
-    public void load(CompoundTag tag,HolderLookup.Provider registries) {
-        cargo.clear(); retry.clear();
-        for(var entry:tag.getList("tnpcInventory",Tag.TAG_COMPOUND)) { var stack=ItemStack.parseOptional(registries,(CompoundTag)entry); if(!stack.isEmpty()) cargo.add(stack); }
+    public void storeFarmHarvest(List<ItemStack> stacks) {
+        for (var stack : stacks) InventoryExchange.insert(farmHarvest, stack);
+    }
+    public void deliveredFarmHarvest(ItemStack selected, int count) {
+        removeDelivery(farmHarvest, selected, count);
+    }
+    private static void removeDelivery(List<ItemStack> delivery, ItemStack selected, int count) {
+        for (var iterator = delivery.iterator(); iterator.hasNext() && count > 0; ) {
+            var stack = iterator.next();
+            if (!ItemStack.isSameItemSameComponents(stack, selected)) continue;
+            int taken = Math.min(count, stack.getCount());
+            stack.shrink(taken);
+            count -= taken;
+            if (stack.isEmpty()) iterator.remove();
+        }
+    }
+    public void releaseFarmHarvest() {
+        for (var stack : farmHarvest) InventoryExchange.insert(cargo, stack);
+        farmHarvest.clear();
+    }
+    public boolean hasExpeditionLoot() { return !expeditionLoot.isEmpty(); }
+    public List<ItemStack> expeditionLoot() { return InventoryExchange.copy(expeditionLoot); }
+    public void storeExpeditionLoot(List<ItemStack> stacks) {
+        int limit = Math.max(0, settings().maxCargoSlots() - cargo.size() - farmHarvest.size());
+        for (var stack : stacks) {
+            var plan = CargoPlanner.plan(expeditionLoot, stack, limit, unused -> 0, unused -> true, false, () -> 0);
+            expeditionLoot.clear();
+            expeditionLoot.addAll(plan.cargo());
+        }
+    }
+    public void deliveredExpeditionLoot(ItemStack selected, int count) {
+        removeDelivery(expeditionLoot, selected, count);
+    }
+    public void releaseExpeditionLoot() {
+        for (var stack : expeditionLoot) InventoryExchange.insert(cargo, stack);
+        expeditionLoot.clear();
+    }
+    public List<ItemStack> drainCargo() {
+        releaseFarmHarvest();
+        releaseExpeditionLoot();
+        var result = cargoSnapshot();
+        cargo.clear();
+        return result;
+    }
+    public void save(CompoundTag tag, HolderLookup.Provider registries) {
+        tag.put("tnpcInventory", saveItems(cargo, registries));
+        tag.put("tnpcFarmHarvest", saveItems(farmHarvest, registries));
+        tag.put("tnpcExpeditionLoot", saveItems(expeditionLoot, registries));
+    }
+
+    private static ListTag saveItems(List<ItemStack> items, HolderLookup.Provider registries) {
+        var list = new ListTag();
+        for (var stack : items) if (!stack.isEmpty()) list.add(stack.save(registries));
+        return list;
+    }
+
+    public void load(CompoundTag tag, HolderLookup.Provider registries) {
+        retry.clear();
+        loadItems(cargo, tag.getList("tnpcInventory", Tag.TAG_COMPOUND), registries);
+        loadItems(farmHarvest, tag.getList("tnpcFarmHarvest", Tag.TAG_COMPOUND), registries);
+        loadItems(expeditionLoot, tag.getList("tnpcExpeditionLoot", Tag.TAG_COMPOUND), registries);
+    }
+
+    private static void loadItems(List<ItemStack> items, ListTag stored, HolderLookup.Provider registries) {
+        items.clear();
+        for (var entry : stored) {
+            var stack = ItemStack.parseOptional(registries, (CompoundTag)entry);
+            if (!stack.isEmpty()) items.add(stack);
+        }
     }
 }

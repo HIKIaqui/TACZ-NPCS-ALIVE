@@ -36,6 +36,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
 import mod.cdv.tnpc.companion.CompanionHomes;
+import mod.cdv.tnpc.companion.ExpeditionDeliveryGoal;
+import mod.cdv.tnpc.companion.HomeFarmingGoal;
 import mod.cdv.tnpc.companion.HomeLightingGoal;
 import mod.cdv.tnpc.data.NPCTemplate;
 import mod.cdv.tnpc.data.NpcBehaviorConfig;
@@ -199,6 +201,14 @@ implements IGunOperator {
         return navigation;
     }
 
+    private HomeFarmingGoal homeFarmingGoal;
+    private ExpeditionDeliveryGoal expeditionDeliveryGoal;
+
+    public boolean doingHomeWork() {
+        return (homeFarmingGoal != null && homeFarmingGoal.working())
+            || (expeditionDeliveryGoal != null && expeditionDeliveryGoal.working());
+    }
+
     @Override
     protected void registerGoals() {
         this.fireAtNearestTargetGoal = new FireAtNearestTargetGoal<>(this, 1.0, 8.0f);
@@ -247,7 +257,11 @@ implements IGunOperator {
                 return super.canUse() && !isOpen();
             }
         });
+        this.expeditionDeliveryGoal = new ExpeditionDeliveryGoal(this);
+        this.goalSelector.addGoal(8, expeditionDeliveryGoal);
         this.goalSelector.addGoal(8, new HomeLightingGoal(this));
+        this.homeFarmingGoal = new HomeFarmingGoal(this);
+        this.goalSelector.addGoal(8, homeFarmingGoal);
         this.goalSelector.addGoal(8, new RestAtPoiGoal(this));
         this.goalSelector.addGoal(9, new WaterAvoidingRandomStrollGoal(this, 1.0) {
             @Override
@@ -620,6 +634,7 @@ implements IGunOperator {
 
     public void tick() {
         if (!this.level().isClientSide) { refreshRelationshipTarget(); mod.cdv.tnpc.companion.Companions.tick(this); }
+        if (this.isRemoved()) return;
         if (this.level() instanceof ServerLevel serverLevel) mod.cdv.tnpc.quest.NpcQuests.tick(this, serverLevel);
         if (this.level() instanceof ServerLevel serverLevel) this.offlineActions.tick(this, serverLevel);
         if (this.isRemoved()) return;

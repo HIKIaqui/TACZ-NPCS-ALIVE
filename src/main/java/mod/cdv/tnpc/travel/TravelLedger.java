@@ -18,6 +18,29 @@ import net.minecraft.world.level.saveddata.SavedData;
 /** One world-wide authority. Receipts remain to reject stale origin-chunk copies. */
 public final class TravelLedger extends SavedData {
 
+    public record Expedition(UUID owner, long returnAt, @Nullable ResourceLocation biome, long seed) {
+        private CompoundTag save() {
+            var tag = new CompoundTag();
+            tag.putUUID("owner", owner);
+            tag.putLong("returnAt", returnAt);
+            tag.putLong("lootSeed", seed);
+            if (biome != null) tag.putString("biome", biome.toString());
+            return tag;
+        }
+
+        private static Expedition load(CompoundTag tag) {
+            return new Expedition(tag.getUUID("owner"), tag.getLong("returnAt"),
+                tag.contains("biome", Tag.TAG_STRING) ? ResourceLocation.tryParse(tag.getString("biome")) : null,
+                tag.getLong("lootSeed"));
+        }
+
+        boolean isDue(long now) { return now >= returnAt; }
+
+        Expedition returningAt(long now) {
+            return new Expedition(owner, Math.min(now, returnAt), biome, seed);
+        }
+    }
+
     public static final class Entry {
         public final UUID uuid;
         public final long epoch;
@@ -27,6 +50,7 @@ public final class TravelLedger extends SavedData {
         public long updatedAt;
         public boolean recall;
         public boolean homeReturn;
+        @Nullable public Expedition expedition;
         @Nullable public GlobalPos destination;
         public Entry(UUID uuid, long epoch, Phase phase, String dimension, CompoundTag npc, long updatedAt) {
             this.uuid = uuid; this.epoch = epoch; this.phase = phase; this.dimension = dimension;
@@ -37,6 +61,7 @@ public final class TravelLedger extends SavedData {
             t.putString("phase", phase.name()); t.putString("dimension", dimension);
             t.put("npc", npc.copy()); t.putLong("updatedAt", updatedAt); t.putBoolean("recall", recall);
             if (homeReturn) t.putBoolean("homeReturn", true);
+            if (expedition != null) t.put("expedition", expedition.save());
             if (destination != null) {
                 t.putString("destinationDimension", destination.dimension().location().toString());
                 t.putLong("destinationPos", destination.pos().asLong());
@@ -86,6 +111,7 @@ public final class TravelLedger extends SavedData {
                 t.getString("dimension"), t.getCompound("npc"), t.getLong("updatedAt"));
             e.recall = t.getBoolean("recall");
             e.homeReturn = t.getBoolean("homeReturn");
+            if (t.contains("expedition", Tag.TAG_COMPOUND)) e.expedition = Expedition.load(t.getCompound("expedition"));
             if (t.contains("destinationPos", Tag.TAG_LONG)) {
                 e.destination = GlobalPos.of(ResourceKey.create(Registries.DIMENSION,
                     ResourceLocation.parse(t.getString("destinationDimension"))), BlockPos.of(t.getLong("destinationPos")));
