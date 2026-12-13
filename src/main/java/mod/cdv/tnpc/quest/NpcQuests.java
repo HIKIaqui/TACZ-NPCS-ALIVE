@@ -3,6 +3,7 @@ package mod.cdv.tnpc.quest;
 import java.util.ArrayList;
 import java.util.List;
 import mod.cdv.tnpc.entity.AutoGunOperator;
+import mod.cdv.tnpc.merchant.MerchantConfig;
 import mod.cdv.tnpc.travel.BiomeDestinations;
 import mod.cdv.tnpc.travel.NpcTravel;
 import net.minecraft.nbt.CompoundTag;
@@ -17,7 +18,8 @@ public final class NpcQuests {
     public static void tick(AutoGunOperator npc, ServerLevel level) {
         var settings = QuestConfig.settings();
         if (npc.getQuestState().appliedSettings() != settings) applyHealth(npc, true);
-        if (!settings.enabled() || !npc.isAlive() || npc.isNoAi() || mod.cdv.tnpc.companion.Companions.active(npc)) return;
+        if (!settings.enabled() || !npc.isAlive() || npc.isNoAi()
+            || MerchantConfig.isMerchant(npc) || mod.cdv.tnpc.companion.Companions.active(npc)) return;
         // Spread checks across NPCs. No global entity scan and no per-tick world queries.
         int offset = Math.floorMod(npc.getUUID().hashCode(), settings.checkIntervalTicks());
         if (Math.floorMod((long)npc.tickCount + offset, settings.checkIntervalTicks()) == 0) check(npc, level);
@@ -25,7 +27,7 @@ public final class NpcQuests {
     public static boolean check(AutoGunOperator npc, ServerLevel level) {
         var settings = QuestConfig.settings();
         var state = npc.getQuestState();
-        if (!settings.enabled() || !npc.isAlive() || mod.cdv.tnpc.companion.Companions.active(npc)) return false;
+        if (!settings.enabled() || !npc.isAlive() || MerchantConfig.isMerchant(npc) || mod.cdv.tnpc.companion.Companions.active(npc)) return false;
         long day = day(level);
         long now = level.getServer().overworld().getGameTime();
         String dimension = level.dimension().location().toString();
@@ -135,7 +137,7 @@ public final class NpcQuests {
     public static boolean assign(AutoGunOperator npc, String id, ServerLevel level) {
         var settings = QuestConfig.settings();
         var definition = settings.quests().get(id);
-        if (!settings.enabled() || definition == null || !npc.isAlive()) return false;
+        if (!settings.enabled() || definition == null || !npc.isAlive() || MerchantConfig.isMerchant(npc)) return false;
         var place = QuestLocation.inspect(level, npc.blockPosition(), List.of(definition));
         var state = npc.getQuestState();
         if (!place.complete() || !definition.eligible(npc.getTemplateId(), place)
@@ -176,6 +178,8 @@ public final class NpcQuests {
     }
     /** Future dialogue integration; missing topics return empty so the menu can use its own fallback. */
     public static QuestDefinition.Lines dialogueLines(AutoGunOperator npc) {
+        if (MerchantConfig.isMerchant(npc))
+            return new QuestDefinition.Lines(List.of("I sell supplies from around here."), List.of());
         var active = npc.getQuestState().active();
         var quest = active == null ? null : QuestConfig.settings().quests().get(active.id());
         return quest == null || !quest.enabled() ? QuestDefinition.Lines.EMPTY : quest.dialogues().forLoadout(npc.getTemplateId());

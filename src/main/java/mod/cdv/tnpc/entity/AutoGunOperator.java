@@ -36,6 +36,10 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
 import mod.cdv.tnpc.companion.CompanionHomes;
+import mod.cdv.tnpc.companion.MerchantHomes;
+import mod.cdv.tnpc.companion.MerchantMovementGoal;
+import mod.cdv.tnpc.merchant.MerchantCommerce;
+import mod.cdv.tnpc.merchant.MerchantConfig;
 import mod.cdv.tnpc.companion.ExpeditionDeliveryGoal;
 import mod.cdv.tnpc.companion.HomeFarmingGoal;
 import mod.cdv.tnpc.companion.HomeLightingGoal;
@@ -216,6 +220,7 @@ implements IGunOperator {
         // Movement and look locks belong to ONE selector. Lower numbers win.
         this.goalSelector.addGoal(0, new FloatGoal(this));
         this.goalSelector.addGoal(2, new mod.cdv.tnpc.entity.goal.EscapeUnknownDamageGoal(this));
+        this.goalSelector.addGoal(3, new MerchantMovementGoal(this));
         this.goalSelector.addGoal(4, new TacticalMovementGoal(this));
         this.goalSelector.addGoal(4, new AvoidWhileReloadingGoal(this, 12.0f, 1.25));
         this.goalSelector.addGoal(5, this.fireAtNearestTargetGoal);
@@ -266,12 +271,14 @@ implements IGunOperator {
         this.goalSelector.addGoal(9, new WaterAvoidingRandomStrollGoal(this, 1.0) {
             @Override
             public boolean canUse() {
-                return getTarget() == null && !CompanionHomes.onHomeOrder(AutoGunOperator.this) && super.canUse();
+                return getTarget() == null && !CompanionHomes.onHomeOrder(AutoGunOperator.this)
+                    && !MerchantHomes.holdsPosition(AutoGunOperator.this) && super.canUse();
             }
 
             @Override
             public boolean canContinueToUse() {
-                return getTarget() == null && !CompanionHomes.onHomeOrder(AutoGunOperator.this) && super.canContinueToUse();
+                return getTarget() == null && !CompanionHomes.onHomeOrder(AutoGunOperator.this)
+                    && !MerchantHomes.holdsPosition(AutoGunOperator.this) && super.canContinueToUse();
             }
 
             @Override
@@ -412,7 +419,7 @@ implements IGunOperator {
 
     @Override
     public void setTarget(@javax.annotation.Nullable LivingEntity target) {
-        if(target!=null && !mod.cdv.tnpc.companion.CompanionCombat.permits(this,target))return;
+        if (target != null && (MerchantHomes.nonCombatEscort(this) || !mod.cdv.tnpc.companion.CompanionCombat.permits(this,target))) return;
         LivingEntity before = this.getTarget();
         super.setTarget(target);
         if (this.getTarget() != before) this.relationshipTargetWasHostile = this.getTarget() != null && this.isOpposedTo(this.getTarget());
@@ -463,7 +470,8 @@ implements IGunOperator {
         super.onDamageTaken(damage);
         float amount = damage.getNewDamage();
         var source = damage.getSource();
-        if (this.level().isClientSide || !(source.getEntity() instanceof Player player) || amount <= 0) return;
+        if (this.level().isClientSide || MerchantHomes.nonCombatEscort(this)
+            || !(source.getEntity() instanceof Player player) || amount <= 0) return;
         var retaliation = mod.cdv.tnpc.data.NpcBehaviorConfig.combatAwarenessFor(this.templateId).minorRetaliation();
         if (!this.isAlive() || !retaliation.enabled() || amount > retaliation.maxDamage()
             || (player instanceof ServerPlayer serverPlayer && NpcKillReputation.hasRecentKill(serverPlayer, getFactionId()))) {
@@ -635,8 +643,13 @@ implements IGunOperator {
     public void tick() {
         if (!this.level().isClientSide) { refreshRelationshipTarget(); mod.cdv.tnpc.companion.Companions.tick(this); }
         if (this.isRemoved()) return;
-        if (this.level() instanceof ServerLevel serverLevel) mod.cdv.tnpc.quest.NpcQuests.tick(this, serverLevel);
-        if (this.level() instanceof ServerLevel serverLevel) this.offlineActions.tick(this, serverLevel);
+        if (this.level() instanceof ServerLevel serverLevel) {
+            mod.cdv.tnpc.quest.NpcQuests.tick(this, serverLevel);
+            MerchantHomes.tick(this, serverLevel);
+            var merchant = MerchantConfig.forNpc(this);
+            if (merchant != null) MerchantCommerce.tick(this, serverLevel, merchant);
+            else this.offlineActions.tick(this, serverLevel);
+        }
         if (this.isRemoved()) return;
         if (!this.level().isClientSide && this.isAlive()) {
             long now = this.level().getGameTime();

@@ -5,6 +5,7 @@ import mod.cdv.tnpc.entity.AutoGunOperator;
 import mod.cdv.tnpc.entity.DamageEscapeEvents;
 import mod.cdv.tnpc.entity.PlayerCombatAlerts;
 import mod.cdv.tnpc.inventory.NpcInventoryTrades;
+import mod.cdv.tnpc.merchant.MerchantConfig;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.*;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -18,7 +19,7 @@ import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 public final class NpcKillReputation {
     private static final String APPLIED="tnpcKillReputationApplied";
     private record Pending(AutoGunOperator npc, ServerPlayer player, String faction, LivingDeathEvent event,
-                           boolean exposedAtDeath, boolean witnessed, long observedAt) {}
+                           boolean exposedAtDeath, boolean witnessed, long observedAt, Integer merchantPenalty) {}
     private static final Map<UUID,Pending> pending=new LinkedHashMap<>();
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void damaged(LivingDamageEvent.Post event) {
@@ -51,7 +52,9 @@ public final class NpcKillReputation {
             boolean exposed = FactionExposure.isExposed(killer, faction);
             boolean witnessed = source == killer
                 && PlayerCombatAlerts.hasWitness(npc, killer, DamageEscapeEvents.damageOrigin(event.getSource(), killer));
-            pending.put(npc.getUUID(), new Pending(npc, killer, faction, event, exposed, witnessed, npc.level().getGameTime()));
+            var merchant = MerchantConfig.forNpc(npc);
+            pending.put(npc.getUUID(), new Pending(npc, killer, faction, event, exposed, witnessed, npc.level().getGameTime(),
+                merchant == null ? null : merchant.killReputationPenalty()));
         }
     }
     @SubscribeEvent public static void tick(ServerTickEvent.Post event) { flush(); }
@@ -63,7 +66,9 @@ public final class NpcKillReputation {
             npc.getPersistentData().putBoolean(APPLIED,true);
             FactionExposure.recordKill(death.player(), death.faction(), death.observedAt());
             if (death.witnessed()) FactionExposure.identify(death.player(), death.faction(), death.observedAt());
-            if (death.exposedAtDeath() || death.witnessed()) {
+            if (death.merchantPenalty() != null) {
+                applyLoss(death.player(), death.faction(), death.merchantPenalty());
+            } else if (death.exposedAtDeath() || death.witnessed()) {
                 applyPenalty(death.player(), death.faction(), 1);
             } else {
                 FactionExposure.recordUnseenKill(death.player(), death.faction(), death.observedAt());
@@ -78,9 +83,13 @@ public final class NpcKillReputation {
     }
 
     static void applyPenalty(ServerPlayer player, String faction, long kills) {
+        applyLoss(player, faction, 5L * kills);
+    }
+
+    private static void applyLoss(ServerPlayer player, String faction, long amount) {
         var data = ReputationData.get(player.server);
         int before = data.faction(player.getUUID(), faction);
-        int after = (int) Math.max(-ReputationConfig.LIMIT, before - 5L * kills);
+        int after = (int) Math.max(-ReputationConfig.LIMIT, before - amount);
         if (after == before) return;
         data.faction(player.getUUID(), faction, after);
         NpcInventoryTrades.message(player, "Faction reputation (" + faction + ") " + (after - before));

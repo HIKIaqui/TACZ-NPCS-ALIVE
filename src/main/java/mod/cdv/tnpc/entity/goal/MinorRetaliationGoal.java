@@ -3,6 +3,7 @@ package mod.cdv.tnpc.entity.goal;
 import java.util.ArrayDeque;
 import java.util.EnumSet;
 import mod.cdv.tnpc.companion.CompanionCombat;
+import mod.cdv.tnpc.companion.MerchantHomes;
 import mod.cdv.tnpc.data.NpcBehaviorConfig;
 import mod.cdv.tnpc.data.NpcBehaviorConfig.MinorRetaliationSettings;
 import mod.cdv.tnpc.entity.AutoGunOperator;
@@ -65,7 +66,7 @@ public final class MinorRetaliationGoal extends Goal {
     }
 
     @Override public boolean canUse() {
-        return npc.isAlive() && npc.getTarget() == null && (found != null || !pending.isEmpty());
+        return npc.isAlive() && !MerchantHomes.nonCombatEscort(npc) && npc.getTarget() == null && (found != null || !pending.isEmpty());
     }
 
     @Override public boolean requiresUpdateEveryTick() { return true; }

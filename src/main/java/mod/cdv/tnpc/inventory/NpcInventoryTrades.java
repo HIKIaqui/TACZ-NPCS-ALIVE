@@ -5,6 +5,8 @@ import com.mojang.logging.LogUtils;
 import java.util.*;
 import mod.cdv.tnpc.dialogue.NpcConversations;
 import mod.cdv.tnpc.entity.AutoGunOperator;
+import mod.cdv.tnpc.merchant.MerchantCommerce;
+import mod.cdv.tnpc.merchant.MerchantConfig;
 import mod.cdv.tnpc.network.ConversationClosePacket;
 import net.aviel.dialogue.network.OpenNpcTradePacket;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -17,10 +19,10 @@ import net.neoforged.neoforge.network.PacketDistributor;
 /** Replaces ADM's infinite-shop transaction only for our NPCs. ADM still renders its own UI. */
 public final class NpcInventoryTrades {
     private record Shop(AutoGunOperator npc, String requested, String file, boolean opened, long lastTradeTick,
-                        NpcGenericTrades.Shop quotes,Object policy) {}
+                        NpcGenericTrades.Shop quotes,Object policy,MerchantConfig.Profile merchant) {}
     private static final Map<UUID, Shop> shops = new HashMap<>();
     public static void authorize(AutoGunOperator npc, ServerPlayer player, String requested) {
-        shops.put(player.getUUID(), new Shop(npc, requested, "", false, Long.MIN_VALUE, null, NpcInventoryConfig.policyToken()));
+        shops.put(player.getUUID(), new Shop(npc, requested, "", false, Long.MIN_VALUE, null, NpcInventoryConfig.policyToken(), MerchantConfig.forNpc(npc)));
     }
     public static boolean active(AutoGunOperator npc, ServerPlayer player) {
         Shop shop = shops.get(player.getUUID()); return shop != null && shop.npc() == npc && shop.opened();
@@ -53,17 +55,17 @@ public final class NpcInventoryTrades {
     public static void open(ServerPlayer player, AutoGunOperator npc, String requested) {
         Shop authorized = shops.get(player.getUUID());
         if (authorized == null || authorized.npc() != npc || !authorized.requested().equals(requested)
-            || !NpcConversations.canTrade(npc, player) || !NpcInventoryConfig.forLoadout(npc.getTemplateId()).canTrade()) return;
+            || !NpcConversations.canTrade(npc, player) || !MerchantCommerce.canSell(npc)) return;
         try {
             var profile=NpcInventoryConfig.forLoadout(npc.getTemplateId());
-            var quotes=NpcGenericTrades.create(profile,NpcInventoryConfig.currencies(),npc.getNpcInventory().cargoSnapshot(),
+            var quotes=MerchantCommerce.quotes(npc,profile,NpcInventoryConfig.currencies(),npc.getNpcInventory().cargoSnapshot(),
                 mod.cdv.tnpc.reputation.ReputationAccess.effective(npc,player));
             if(quotes.quotes().isEmpty()) {
                 shops.remove(player.getUUID()); message(player,"This NPC has no trade offers right now."); return;
             }
             // A fresh token prevents an old GUI's queued packet selecting a different item after reopening.
             String file="tnpc_stock_"+UUID.randomUUID()+".json";
-            var shop=new Shop(npc,requested,file,true,Long.MIN_VALUE,quotes,NpcInventoryConfig.policyToken());
+            var shop=new Shop(npc,requested,file,true,Long.MIN_VALUE,quotes,NpcInventoryConfig.policyToken(),MerchantConfig.forNpc(npc));
             send(player,shop,false);
             shops.put(player.getUUID(),shop);
         } catch (Exception e) {
@@ -76,11 +78,11 @@ public final class NpcInventoryTrades {
         long now = npc.level().getGameTime();
         if (shop == null || shop.npc() != npc || !shop.opened() || !shop.file().equals(file)
             || amount < 1 || amount > 64 || shop.lastTradeTick() == now || !NpcConversations.canTrade(npc, player)
-            || !NpcInventoryConfig.forLoadout(npc.getTemplateId()).canTrade()) {
+            || !MerchantCommerce.canSell(npc)) {
             message(player, "This trade is no longer available."); return false;
         }
         try {
-            if(shop.policy()!=NpcInventoryConfig.policyToken()) {
+            if (shop.policy() != NpcInventoryConfig.policyToken() || shop.merchant() != MerchantConfig.forNpc(npc)) {
                 message(player,"Trade settings changed. Reopen this shop."); return false;
             }
             // Never trust client-supplied item IDs, prices, indexes, or component data.
@@ -101,8 +103,9 @@ public final class NpcInventoryTrades {
             }
             npc.getNpcInventory().replaceCargo(plan.npc());
             for(int i=0;i<playerItems.size();i++) player.getInventory().setItem(i,plan.player().get(i));
+            MerchantCommerce.recordSale(npc, quote.payment().value() * amount);
             player.getInventory().setChanged(); player.containerMenu.broadcastChanges();
-            var updated=new Shop(npc,shop.requested(),shop.file(),true,now,shop.quotes(),shop.policy());
+            var updated=new Shop(npc,shop.requested(),shop.file(),true,now,shop.quotes(),shop.policy(),shop.merchant());
             shops.put(player.getUUID(),updated);
             // A refresh error must never report a completed transaction as a failed purchase.
             try { send(player,updated,true); }

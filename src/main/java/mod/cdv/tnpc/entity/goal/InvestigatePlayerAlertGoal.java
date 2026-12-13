@@ -44,7 +44,7 @@ public final class InvestigatePlayerAlertGoal extends Goal {
 
     @Nullable
     private Focus focus() {
-        if (!npc.isAlive() || npc.getTarget() != null) return null;
+        if (!npc.isAlive() || npc.getTarget() != null || mod.cdv.tnpc.companion.MerchantHomes.nonCombatEscort(npc)) return null;
 
         long now = npc.level().getGameTime();
         Focus gunshot = npc.getPlayerAlert().gunshotFocus(now);

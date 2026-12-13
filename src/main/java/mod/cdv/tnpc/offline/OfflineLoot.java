@@ -133,8 +133,12 @@ public final class OfflineLoot {
     }
 
     public static List<ItemStack> expeditionLoot(ResourceLocation biome, String loadout, long seed) {
+        return choose(regionalLoot(biome, seed), NpcInventoryConfig.forLoadout(loadout));
+    }
+
+    public static List<ItemStack> regionalLoot(ResourceLocation biome, long seed) {
         var table = current.select(biome);
-        return table == null ? List.of() : choose(roll(table, RandomSource.create(seed)), NpcInventoryConfig.forLoadout(loadout));
+        return table == null ? List.of() : roll(table, RandomSource.create(seed));
     }
     public static List<ItemStack> roll(Table table, RandomSource random) {
         List<ItemStack> result = new ArrayList<>();

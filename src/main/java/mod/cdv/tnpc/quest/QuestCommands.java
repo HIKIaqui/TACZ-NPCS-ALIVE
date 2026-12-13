@@ -17,8 +17,10 @@ public final class QuestCommands {
             .then(Commands.literal("status").then(Commands.argument("npcs", EntityArgument.entities()).executes(c -> {
                 int count = 0;
                 for (var entity : EntityArgument.getEntities(c, "npcs")) if (entity instanceof AutoGunOperator npc) {
-                    var state = npc.getQuestState(); var active = state.active();
-                    String message = npc.getUUID() + " [" + npc.getTemplateId() + "] quest=" + (active == null ? "none" : active.id())
+                    var state = npc.getQuestState();
+                    boolean merchant = mod.cdv.tnpc.merchant.MerchantConfig.isMerchant(npc);
+                    var active = merchant ? null : state.active();
+                    String message = npc.getUUID() + " [" + npc.getTemplateId() + "] quest=" + (merchant ? "merchant" : active == null ? "none" : active.id())
                         + ", xp=" + state.xp() + ", level=" + QuestConfig.settings().progression().level(state.xp())
                         + ", aimErrorMultiplier=" + QuestConfig.settings().progression().aimError().multiplier(NpcQuests.level(npc))
                         + ", weaponSpreadMultiplier=" + QuestConfig.settings().progression().weaponSpread().multiplier(NpcQuests.level(npc))

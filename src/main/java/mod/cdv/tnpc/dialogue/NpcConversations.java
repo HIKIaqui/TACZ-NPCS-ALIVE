@@ -5,6 +5,8 @@ import java.io.*;
 import java.nio.file.*;
 import java.util.*;
 import mod.cdv.tnpc.entity.AutoGunOperator;
+import mod.cdv.tnpc.companion.MerchantHomes;
+import mod.cdv.tnpc.merchant.MerchantCommerce;
 import mod.cdv.tnpc.network.ConversationClosePacket;
 import mod.cdv.tnpc.data.DefaultConfigJson;
 import net.aviel.dialogue.api.AdmDialogueApi;
@@ -35,7 +37,7 @@ public final class NpcConversations {
         AdmDialogueApi.registerConditionType("tnpc.reputation", (p,e,c) -> e instanceof AutoGunOperator npc
             && ReputationDialogue.matches(mod.cdv.tnpc.reputation.ReputationAccess.effective(npc,p),c));
         AdmDialogueApi.registerConditionType("tnpc.can_trade", (p,e,c) -> e instanceof AutoGunOperator npc
-            && mod.cdv.tnpc.inventory.NpcInventoryConfig.forLoadout(npc.getTemplateId()).canTrade()
+            && MerchantCommerce.canSell(npc)
             && mod.cdv.tnpc.reputation.ReputationAccess.canTrade(npc,p));
         AdmDialogueApi.registerConditionType("tnpc.faction", (p, e, c) -> e instanceof AutoGunOperator npc
             && npc.getTemplate() != null && !c.id().isBlank() && npc.getFactionId().equals(c.id()));
@@ -136,7 +138,7 @@ public final class NpcConversations {
         if (config == null || !config.enabled() || !npc.isAlive() || npc.isRemoved() || !player.isAlive()
             || player.isSpectator() || npc.level() != player.level() || npc.getTemplate() == null
             || (!owner && (npc.getTarget() != null || npc.isOnAlert() || npc.hurtTime > 0 || npc.isOnFire())) || npc.isOpposedTo(player)
-            || npc.getVehicle() != null || npc.isPassenger() || npc.isLeashed()
+            || MerchantHomes.panicking(npc) || npc.getVehicle() != null || npc.isPassenger() || npc.isLeashed()
             || npc.distanceToSqr(player) > config.maxDistance() * config.maxDistance()
             || npc.distanceToSqr(player) > net.aviel.dialogue.Config.maxInteractDistanceSqr()) return false;
         if (!owner && npc.getPersistentData().contains("tnpcLastDamage")
@@ -201,6 +203,19 @@ public final class NpcConversations {
             || !talk.adm().dialogueFile().equals(event.getDialogueFile())) {
             event.setCanceled(true);
             if (talk != null && talk.player() == event.getPlayer()) close(talk);
+            return;
+        }
+        if (event.getChoice().id().startsWith(MerchantHomes.ORDER_PREFIX)) {
+            event.setCanceled(true);
+            String order = event.getChoice().id();
+            String error = MerchantHomes.order(npc, event.getPlayer(), order);
+            String reply = switch (order) {
+                case MerchantHomes.ORDER_PREFIX + "invite" -> "Lead the way.";
+                case MerchantHomes.ORDER_PREFIX + "settle" -> "This will do. I'll set up shop here.";
+                default -> "All right.";
+            };
+            mod.cdv.tnpc.inventory.NpcInventoryTrades.message(event.getPlayer(), error == null ? reply : error);
+            if (error == null) close(talk);
             return;
         }
         if (event.getChoice().id().startsWith("tnpc_home_")) {

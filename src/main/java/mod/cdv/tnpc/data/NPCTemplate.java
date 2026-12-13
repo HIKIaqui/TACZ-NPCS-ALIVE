@@ -14,11 +14,19 @@ import net.minecraft.world.level.storage.loot.LootTable;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParamSet;
 import org.jetbrains.annotations.Nullable;
 
-public record NPCTemplate(String faction, Map<String, Integer> relations, List<String> names, @Nullable EquipmentTable equipment, Either<LootTable, ItemStack[]> helmet, Either<LootTable, ItemStack[]> chestPlate, Either<LootTable, ItemStack[]> leggings, Either<LootTable, ItemStack[]> boots, Either<LootTable, ItemStack[]> primary, Either<LootTable, ItemStack[]> secondary, List<SkinTemplate> texture) {
+public record NPCTemplate(String faction, Map<String, Integer> relations, List<String> names, @Nullable EquipmentTable equipment, Either<LootTable, ItemStack[]> helmet, Either<LootTable, ItemStack[]> chestPlate, Either<LootTable, ItemStack[]> leggings, Either<LootTable, ItemStack[]> boots, Either<LootTable, ItemStack[]> primary, Either<LootTable, ItemStack[]> secondary, List<SkinTemplate> texture, @Nullable String merchantProfile) {
     private static final Map<String, Integer> EMPTY = Map.of();
     private static final Either<LootTable, ItemStack[]> EMPTY_ITEM = Either.right(new ItemStack[0]);
     public static final SkinTemplate DEFAULT_SKIN = new SkinTemplate("textures/entity/player/wide/steve.png", false);
-    public static final NPCTemplate DEFAULT = new NPCTemplate("default", EMPTY, List.of(), null, EMPTY_ITEM, EMPTY_ITEM, EMPTY_ITEM, EMPTY_ITEM, EMPTY_ITEM, EMPTY_ITEM, List.of(DEFAULT_SKIN));
+    public static final NPCTemplate DEFAULT = new NPCTemplate("default", EMPTY, List.of(), null, EMPTY_ITEM, EMPTY_ITEM, EMPTY_ITEM, EMPTY_ITEM, EMPTY_ITEM, EMPTY_ITEM, List.of(DEFAULT_SKIN), null);
+
+    public NPCTemplate(String faction, Map<String, Integer> relations, List<String> names,
+                       @Nullable EquipmentTable equipment, Either<LootTable, ItemStack[]> helmet,
+                       Either<LootTable, ItemStack[]> chestPlate, Either<LootTable, ItemStack[]> leggings,
+                       Either<LootTable, ItemStack[]> boots, Either<LootTable, ItemStack[]> primary,
+                       Either<LootTable, ItemStack[]> secondary, List<SkinTemplate> texture) {
+        this(faction, relations, names, equipment, helmet, chestPlate, leggings, boots, primary, secondary, texture, null);
+    }
 
     public List<ItemStack> randomEquip(ServerLevel level) {
         ArrayList<ItemStack> items = new ArrayList<ItemStack>(6);

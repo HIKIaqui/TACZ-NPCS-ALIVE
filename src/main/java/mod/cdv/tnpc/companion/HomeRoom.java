@@ -7,7 +7,7 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
@@ -28,7 +28,7 @@ final class HomeRoom {
 
     private HomeRoom() {}
 
-    @Nullable static Room inspect(ServerLevel level, BlockPos start, int minimum, int maximum) {
+    @Nullable static Room inspect(LevelReader level, BlockPos start, int minimum, int maximum) {
         if (!level.hasChunkAt(start) || !interior(level, start)) return null;
         int span = (int)Math.ceil(2 * Math.sqrt(maximum));
         Set<BlockPos> floor = new LinkedHashSet<>();
@@ -68,12 +68,12 @@ final class HomeRoom {
         return new Room(anchor, new Bounds(minX, maxX, minZ, maxZ), Set.copyOf(floor));
     }
 
-    static boolean hasRoof(ServerLevel level, BlockPos feet) {
+    static boolean hasRoof(LevelReader level, BlockPos feet) {
         return level.hasChunkAt(feet)
             && level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, feet.getX(), feet.getZ()) > feet.getY() + 1;
     }
 
-    private static boolean interior(ServerLevel level, BlockPos pos) {
+    private static boolean interior(LevelReader level, BlockPos pos) {
         if (level.isOutsideBuildHeight(pos.below()) || level.isOutsideBuildHeight(pos.above())) return false;
         return !barrier(level, pos) && !barrier(level, pos.above())
             && level.getFluidState(pos).isEmpty() && level.getFluidState(pos.above()).isEmpty()
@@ -81,7 +81,7 @@ final class HomeRoom {
             && hasRoof(level, pos);
     }
 
-    private static boolean barrier(ServerLevel level, BlockPos pos) {
+    private static boolean barrier(LevelReader level, BlockPos pos) {
         var state = level.getBlockState(pos);
         return state.getBlock() instanceof DoorBlock || !state.getCollisionShape(level, pos).isEmpty();
     }

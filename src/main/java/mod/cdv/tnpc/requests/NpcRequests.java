@@ -65,7 +65,7 @@ public final class NpcRequests {
         return RequestSelection.chance(mean(p),p.interest(stack))>0 && RequestSelection.needed(stack.getMaxStackSize(),owned(npc,item))>0;
     }
     public static Request ensure(AutoGunOperator npc) {
-        if(!policy(npc).enabled()) return null;
+        if (!policy(npc).enabled() || mod.cdv.tnpc.merchant.MerchantConfig.isMerchant(npc)) return null;
         var r=current(npc); if(r!=null && useful(npc,r)) return r;
         npc.getPersistentData().remove(KEY);
         if(npc.level().getGameTime()<npc.getPersistentData().getLong(NEXT)) return null;
@@ -87,7 +87,7 @@ public final class NpcRequests {
         save(npc,r); return r;
     }
     private static boolean eligible(AutoGunOperator npc,ServerPlayer p) {
-        return policy(npc).enabled() && !npc.isOpposedTo(p) && ReputationAccess.effective(npc,p)>=policy(npc).minimumReputation();
+        return !mod.cdv.tnpc.merchant.MerchantConfig.isMerchant(npc) && policy(npc).enabled() && !npc.isOpposedTo(p) && ReputationAccess.effective(npc,p)>=policy(npc).minimumReputation();
     }
     public static String decorate(String json,AutoGunOperator npc,ServerPlayer player) {
         var root=JsonParser.parseString(json).getAsJsonObject(); var nodes=root.getAsJsonObject("nodes");

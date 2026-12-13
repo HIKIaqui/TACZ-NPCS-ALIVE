@@ -52,7 +52,7 @@ public class TNPC {
     public void serverLoading(ServerAboutToStartEvent event) {
         mod.cdv.tnpc.data.NpcConfigExamples.install(event.getServer());
         if (!TemplateDataManager.init(event.getServer()))
-            throw new IllegalStateException("Invalid NPC loadout config: replace aligned/opposed with faction and relations. See server log.");
+            throw new IllegalStateException("Invalid NPC loadout, faction, structure or merchant configuration. See server log.");
         if (!mod.cdv.tnpc.reputation.ReputationConfig.load(event.getServer()))
             throw new IllegalStateException("Invalid tacznpc_reputation.json; see server log.");
         mod.cdv.tnpc.inventory.NpcInventoryConfig.load(event.getServer());
@@ -81,7 +81,7 @@ public class TNPC {
             if (!mod.cdv.tnpc.companion.CompanionHomeConfig.load(context.getSource().getServer()))
                 context.getSource().sendFailure(Component.literal("Follower home reload failed; previous settings retained."));
             boolean templatesLoaded = TemplateDataManager.init(context.getSource().getServer());
-            if (!templatesLoaded) context.getSource().sendFailure(Component.literal("NPC templates reload failed; previous settings retained. Check faction/relations schema."));
+            if (!templatesLoaded) context.getSource().sendFailure(Component.literal("NPC templates or merchant profiles reload failed. See server log."));
             if (!mod.cdv.tnpc.reputation.ReputationConfig.load(context.getSource().getServer()))
                 context.getSource().sendFailure(Component.literal("NPC reputation reload failed; previous settings retained."));
             if (!mod.cdv.tnpc.quest.QuestConfig.load(context.getSource().getServer()))
@@ -100,7 +100,7 @@ public class TNPC {
             } else {
                 ((CommandSourceStack)context.getSource()).sendFailure(Component.literal("Could not reload tacznpc_behavior.json; keeping previous settings. Check the log."));
             }
-            if (templatesLoaded) context.getSource().sendSuccess(() -> Component.literal("NPC loadouts, factions and structures reloaded"), false);
+            if (templatesLoaded) context.getSource().sendSuccess(() -> Component.literal("NPC loadouts, factions, structures and merchant profiles reloaded"), false);
             return 1;
         }));
     }

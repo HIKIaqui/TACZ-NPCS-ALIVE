@@ -30,6 +30,7 @@ import java.util.stream.Collectors;
 import mod.cdv.tnpc.data.NPCTemplate;
 import mod.cdv.tnpc.data.StructureTemplate;
 import mod.cdv.tnpc.data.TemplateException;
+import mod.cdv.tnpc.merchant.MerchantConfig;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.HolderSet;
@@ -84,7 +85,13 @@ public final class TemplateDataManager {
                 Files.writeString(structuresPath, (CharSequence)DEFAULT_STRUCTURES, new OpenOption[0]);
             }
             // Parse every relation-dependent file before replacing the live configuration.
+            var merchants = MerchantConfig.read(loadoutPath.resolveSibling("tacznpc_merchants.json"));
             var templates = TemplateDataManager.loadTemplates(server, loadoutPath);
+            for (var entry : templates.entrySet()) {
+                String merchant = entry.getValue().merchantProfile();
+                if (merchant != null && !merchants.containsKey(merchant))
+                    throw new TemplateException("Loadout " + entry.getKey() + " references unknown merchant profile " + merchant);
+            }
             var factions = TemplateDataManager.loadFactions(factionsPath);
             var structures = TemplateDataManager.loadStructures(structuresPath);
             var factionIndex = indexFactions(factions);
@@ -93,10 +100,11 @@ public final class TemplateDataManager {
             FACTIONS.clear(); FACTIONS.putAll(factions);
             factionsByEntityType = factionIndex;
             STRUCTURES.clear(); STRUCTURES.putAll(structures);
+            MerchantConfig.install(merchants);
             return true;
         }
         catch (IOException | RuntimeException e) {
-            com.mojang.logging.LogUtils.getLogger().error("Could not load NPC templates/factions/structures; keeping previous settings. Replace aligned/opposed with faction and relations.", e);
+            com.mojang.logging.LogUtils.getLogger().error("Could not load NPC templates, factions, structures or merchant profiles; keeping previous settings.", e);
             return false;
         }
     }
@@ -166,9 +174,14 @@ public final class TemplateDataManager {
             EquipmentTable equipmentTable;
             List<String> names;
             NpcRelations.Definition relations;
+            String merchantProfile;
             if (e instanceof JsonObject) {
                 JsonObject obj = (JsonObject)e;
                 relations = NpcRelations.read(str, obj);
+                var merchant = obj.get("merchantProfile");
+                if (merchant != null && (!merchant.isJsonPrimitive() || !merchant.getAsJsonPrimitive().isString()
+                    || merchant.getAsString().isBlank())) throw new TemplateException("Invalid merchantProfile in loadout " + str);
+                merchantProfile = merchant == null ? null : merchant.getAsString();
                 names = obj.has("names") ? obj.getAsJsonArray("names").asList().stream().map(JsonElement::getAsString).toList() : List.of();
                 equipmentTable = null;
                 if (obj.has("equipment")) {
@@ -206,7 +219,7 @@ public final class TemplateDataManager {
             } else {
                 throw new TemplateException("non-JsonObject found in loadout config!");
             }
-            templates.put((String)str, new NPCTemplate(relations.faction(), relations.values(), names, equipmentTable, helmet, chestplate, leggings, boots, primary, secondary, texture));
+            templates.put((String)str, new NPCTemplate(relations.faction(), relations.values(), names, equipmentTable, helmet, chestplate, leggings, boots, primary, secondary, texture, merchantProfile));
         });
         return templates;
     }

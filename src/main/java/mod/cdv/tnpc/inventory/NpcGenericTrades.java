@@ -16,14 +16,20 @@ public final class NpcGenericTrades {
     public record Shop(List<Quote> quotes,long reputation) {}
     public static Shop create(NpcInventoryConfig.Profile profile,List<CommerceSettings.Currency> currencies,
                               List<ItemStack> cargo,long reputation) {
+        return create(profile, currencies, cargo, reputation, stack -> profile.basePrice(stack).orElse(0));
+    }
+    public static Shop create(NpcInventoryConfig.Profile profile, List<CommerceSettings.Currency> currencies,
+                              List<ItemStack> cargo, long reputation, java.util.function.ToIntFunction<ItemStack> basePrice) {
         var solver=CommerceSettings.solver(currencies);
         Set<String> currencyIds=new HashSet<>(); currencies.forEach(c->currencyIds.add(c.item()));
         List<Quote> quotes=new ArrayList<>();
         for(var stack:cargo) {
-            if(stack.isEmpty() || profile.protectedItem(stack) || profile.basePrice(stack).isEmpty()
+            if(stack.isEmpty() || profile.protectedItem(stack)
                 || currencyIds.contains(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString())) continue;
+            int price = basePrice.applyAsInt(stack);
+            if (price < 1) continue;
             if(quotes.stream().anyMatch(q->ItemStack.isSameItemSameComponents(q.prototype(),stack))) continue;
-            var payment=solver.solve(CommerceSettings.price(profile.basePrice(stack).orElseThrow(),reputation,profile.reputationPricePercent()));
+            var payment=solver.solve(CommerceSettings.price(price,reputation,profile.reputationPricePercent()));
             // No positive payable value below this price: hide, never grant free items or round up.
             if(payment.value()==0) continue;
             quotes.add(new Quote("stock_"+quotes.size(),stack,payment));

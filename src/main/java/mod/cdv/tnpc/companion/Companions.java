@@ -4,6 +4,7 @@ import java.util.*;
 import com.google.gson.*;
 import mod.cdv.tnpc.entity.AutoGunOperator;
 import mod.cdv.tnpc.inventory.InventoryExchange;
+import mod.cdv.tnpc.merchant.MerchantConfig;
 import mod.cdv.tnpc.reputation.*;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerPlayer;
@@ -38,6 +39,7 @@ public final class Companions {
         UUID owner = owner(npc);
         npc.syncCompanionOwner(owner);
         if (owner == null) return;
+        if (MerchantConfig.isMerchant(npc)) { dismiss(npc); return; }
         CompanionCombat.update(npc);
         CompanionExpeditions.tick(npc);
         if(npc.tickCount%20!=0)return;
@@ -49,7 +51,7 @@ public final class Companions {
     public static boolean order(AutoGunOperator npc,ServerPlayer p,String id) {
         if(!authorized(npc,p)) return false;
         if(id.equals("tnpc_companion_join")) {
-            if(active(npc) || !ReputationConfig.settings().allied(ReputationAccess.effective(npc,p))) return false;
+            if(active(npc) || MerchantConfig.isMerchant(npc) || !ReputationConfig.settings().allied(ReputationAccess.effective(npc,p))) return false;
             var t=new CompoundTag();t.putUUID("owner",p.getUUID());t.putBoolean("waiting",false);t.putBoolean("defensive",true);npc.getPersistentData().put(KEY,t);npc.syncCompanionOwner(p.getUUID());npc.getNavigation().stop();npc.endResting();return true;
         }
         if(!owns(npc,p)) return false;
@@ -82,6 +84,7 @@ public final class Companions {
     static JsonObject action(String text,String id) { var c=new JsonObject();c.addProperty("text",text);c.addProperty("id",id);c.addProperty("close",true);return c; }
     static JsonObject link(String text,String next) { var c=new JsonObject();c.addProperty("text",text);c.addProperty("next",next);return c; }
     public static String decorate(String json,AutoGunOperator npc,ServerPlayer p) {
+        if (MerchantConfig.isMerchant(npc)) return MerchantHomes.decorate(json,npc,p);
         var root=JsonParser.parseString(json).getAsJsonObject();var nodes=root.getAsJsonObject("nodes");String start=root.get("start").getAsString();
         for(var entry:new ArrayList<>(nodes.entrySet())) {
             if(!entry.getValue().isJsonObject()) continue;var n=entry.getValue().getAsJsonObject();if(!n.has("choices")) continue;
