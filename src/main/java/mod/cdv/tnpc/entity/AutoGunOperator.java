@@ -32,9 +32,14 @@ import com.tacz.guns.resource.pojo.data.gun.Bolt;
 import com.tacz.guns.resource.pojo.data.gun.GunData;
 import com.tacz.guns.resource.pojo.data.gun.GunDefaultMeleeData;
 import com.tacz.guns.util.AttachmentDataUtils;
+import java.util.Arrays;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import mod.cdv.tnpc.companion.CompanionHomes;
 import mod.cdv.tnpc.companion.MerchantHomes;
 import mod.cdv.tnpc.companion.MerchantMovementGoal;
@@ -110,6 +115,8 @@ public class AutoGunOperator
 extends PathfinderMob
 implements IGunOperator {
     public static final EntityType<AutoGunOperator> NPC_TYPE = EntityType.Builder.of(AutoGunOperator::new, (MobCategory)MobCategory.MISC).sized(0.6f, 1.85f).build("npc");
+    private static final Map<String, GunTabType> GUN_TAB_TYPES = Arrays.stream(GunTabType.values())
+        .collect(Collectors.toUnmodifiableMap(type -> type.name().toLowerCase(Locale.ROOT), Function.identity()));
     public FireAtNearestTargetGoal<AutoGunOperator> fireAtNearestTargetGoal;
     private final mod.cdv.tnpc.entity.ai.DamageEscapeMemory damageEscape = new mod.cdv.tnpc.entity.ai.DamageEscapeMemory();
     private final TacticalCombat tacticalCombat = new TacticalCombat(this);
@@ -805,60 +812,21 @@ implements IGunOperator {
     }
 
     public GunTabType heldGunType() {
-        ItemStack stack = this.getMainHandItem();
-        if (stack.getItem() instanceof ModernKineticGunItem gun) {
-            var index = TimelessAPI.getCommonGunIndex(gun.getGunId(stack));
-            if (index.isEmpty()) return GunTabType.PISTOL;
-            String type = index.get().getType();
-            return switch (type) {
-                case "pistol" -> GunTabType.PISTOL;
-                case "rifle" -> GunTabType.RIFLE;
-                case "sniper" -> GunTabType.SNIPER;
-                case "smg" -> GunTabType.SMG;
-                case "rpg" -> GunTabType.RPG;
-                case "shotgun" -> GunTabType.SHOTGUN;
-                case "mg" -> GunTabType.MG;
-                default -> throw new IllegalStateException("Unexpected value: " + type);
-            };
-        }
-        return GunTabType.PISTOL;
+        GunTabType type = heldGunType(this.getMainHandItem());
+        return type == null ? GunTabType.PISTOL : type;
     }
 
     @Nullable
     public static GunTabType heldGunType(ItemStack gunStack) {
-        Object object = gunStack.getItem();
-        if (object instanceof ModernKineticGunItem) {
-            ModernKineticGunItem gun = (ModernKineticGunItem)object;
-            switch (((CommonGunIndex)TimelessAPI.getCommonGunIndex((ResourceLocation)gun.getGunId(gunStack)).get()).getType()) {
-                case "pistol": {
-                    return GunTabType.PISTOL;
-                }
-                case "rifle": {
-                    return GunTabType.RIFLE;
-                }
-                case "sniper": {
-                    return GunTabType.SNIPER;
-                }
-                case "smg": {
-                    return GunTabType.SMG;
-                }
-                case "rpg": {
-                    return GunTabType.RPG;
-                }
-                case "shotgun": {
-                    return GunTabType.SHOTGUN;
-                }
-                case "mg": {
-                    return GunTabType.MG;
-                }
-            }
-        }
-        return null;
+        if (!(gunStack.getItem() instanceof ModernKineticGunItem gun)) return null;
+        return TimelessAPI.getCommonGunIndex(gun.getGunId(gunStack))
+            .map(CommonGunIndex::getType)
+            .map(GUN_TAB_TYPES::get)
+            .orElse(null);
     }
 
     public String combatGunType() {
-        GunTabType type = this.heldGunType();
-        return type == null ? "default" : type.name().toLowerCase(java.util.Locale.ROOT);
+        return this.heldGunType().name().toLowerCase(Locale.ROOT);
     }
 
     public int getStateRangedCooldown() {

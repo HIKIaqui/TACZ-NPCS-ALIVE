@@ -30,6 +30,7 @@ public final class DefaultConfigJson {
            "smg":{"shotIntervalTicks":{"min":2,"max":4},"burstShots":{"min":1,"max":3},"burstPauseTicks":{"min":20,"max":36}},
            "mg":{"shotIntervalTicks":{"min":2,"max":4},"burstShots":{"min":1,"max":3},"burstPauseTicks":{"min":24,"max":44}},
            "sniper":{"shotIntervalTicks":{"min":0,"max":0},"burstShots":{"min":1,"max":1},"burstPauseTicks":{"min":40,"max":70}},
+           "dmr":{"shotIntervalTicks":{"min":2,"max":4},"burstShots":{"min":1,"max":2},"burstPauseTicks":{"min":18,"max":36}},
            "shotgun":{"burstShots":{"min":1,"max":1},"burstPauseTicks":{"min":28,"max":48}},
            "rpg":{"burstShots":{"min":1,"max":1},"burstPauseTicks":{"min":50,"max":90}}
          }}
@@ -198,6 +199,39 @@ public final class DefaultConfigJson {
         "id": "tacznpcs:entity/villager1.png"
       }
     ],
+    "faction": "villagers",
+    "relations": {
+      "villagers": 50,
+      "illagers": -100,
+      "monster": -100
+    }
+  },
+  "merchant": {
+    "equipment": {
+      "table": "tacznpcs:npc/villager",
+      "dropChances": {
+        "mainhand": 1,
+        "head": 0.2,
+        "chest": 0.2,
+        "legs": 0.2,
+        "feet": 0.2
+      }
+    },
+    "skin": [
+      {
+        "id": "tacznpcs:entity/villager2.png"
+      },
+      {
+        "id": "tacznpcs:entity/villager2.png"
+      },
+      {
+        "id": "tacznpcs:entity/villager2.png"
+      },
+      {
+        "id": "tacznpcs:entity/villager1.png"
+      }
+    ],
+    "merchantProfile": "armorer",
     "faction": "villagers",
     "relations": {
       "villagers": 50,

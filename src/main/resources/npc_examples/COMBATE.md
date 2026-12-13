@@ -75,14 +75,14 @@ Não altera dano, RPM da arma, recuo do jogador ou os JSONs dos gunpacks.
 ## Tipos de arma
 
 Além dos campos comuns, `combat.weapons` aceita `default`, `pistol`, `rifle`,
-`sniper`, `shotgun`, `smg`, `mg` e `rpg`. Cada objeto aceita apenas os três campos
+`sniper`, `dmr`, `shotgun`, `smg`, `mg` e `rpg`. Cada objeto aceita apenas os três campos
 de tiro: `shotIntervalTicks`, `burstShots` e `burstPauseTicks`.
 
 Os padrões específicos são:
 
 | Tipo | Intervalo mínimo (ticks) | Rajada | Pausa (ticks) |
 |---|---|---|---|
-| default / rifle | 2–4 | 1–2 | 18–36 |
+| default / rifle / dmr | 2–4 | 1–2 | 18–36 |
 | pistol | 4–8 | 1–2 | 16–32 |
 | smg | 2–4 | 1–3 | 20–36 |
 | mg | 2–4 | 1–3 | 24–44 |

@@ -193,6 +193,20 @@
           "max": 70
         }
       },
+      "dmr": {
+        "shotIntervalTicks": {
+          "min": 2,
+          "max": 4
+        },
+        "burstShots": {
+          "min": 1,
+          "max": 2
+        },
+        "burstPauseTicks": {
+          "min": 18,
+          "max": 36
+        }
+      },
       "shotgun": {
         "burstShots": {
           "min": 1,

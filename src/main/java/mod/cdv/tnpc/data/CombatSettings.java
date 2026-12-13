@@ -36,7 +36,7 @@ public final class CombatSettings {
         public Weapon weapon(String type) { return weapons.getOrDefault(type, defaults); }
         public Modifiers modifier(String gunId) { return gunId == null ? Modifiers.IDENTITY : weaponModifiers.getOrDefault(gunId,Modifiers.IDENTITY); }
     }
-    private static final Set<String> TYPES = Set.of("default", "pistol", "rifle", "sniper", "shotgun", "smg", "mg", "rpg");
+    private static final Set<String> TYPES = Set.of("default", "pistol", "rifle", "sniper", "dmr", "shotgun", "smg", "mg", "rpg");
     private static final Set<String> WEAPON_KEYS = Set.of("shotIntervalTicks", "burstShots", "burstPauseTicks");
     public static final String DEFAULT_JSON = DefaultConfigJson.COMBAT;
     private static final Weapon SEED_WEAPON = new Weapon(new Range(2, 4), new Range(1, 2), new Range(18, 36));
