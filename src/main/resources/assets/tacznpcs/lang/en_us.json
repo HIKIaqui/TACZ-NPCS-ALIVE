@@ -1,5 +1,12 @@
 {
   "entity.tacznpcs.npc": "Gunner NPC",
+  "tacznpcs.merchant.house.room": "A roof, open floor, light and at least",
+  "tacznpcs.merchant.house.headroom": "blocks of headroom.",
+  "tacznpcs.merchant.house.bed": "Bed",
+  "tacznpcs.merchant.house.any_matching_block": "any matching block",
+  "tacznpcs.merchant.house.missing_bed": "I need a bed inside this room.",
+  "tacznpcs.merchant.house.missing_block": "I still need %1$s × %2$s inside this room.",
+  "tacznpcs.merchant.house.missing_group": "I still need %1$s × %2$s inside this room (any matching block).",
   "tacznpcs.config.title": "TACZ NPCs Alive Local Settings",
   "tacznpcs.config.scope.global": "Global",
   "tacznpcs.config.scope.faction": "Faction: %s",

@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import mod.cdv.tnpc.entity.AutoGunOperator;
 import mod.cdv.tnpc.merchant.MerchantConfig;
+import mod.cdv.tnpc.merchant.MerchantDialogue.Line;
 import mod.cdv.tnpc.travel.BiomeDestinations;
 import mod.cdv.tnpc.travel.NpcTravel;
 import net.minecraft.nbt.CompoundTag;
@@ -178,8 +179,9 @@ public final class NpcQuests {
     }
     /** Future dialogue integration; missing topics return empty so the menu can use its own fallback. */
     public static QuestDefinition.Lines dialogueLines(AutoGunOperator npc) {
-        if (MerchantConfig.isMerchant(npc))
-            return new QuestDefinition.Lines(List.of("I sell supplies from around here."), List.of());
+        var merchant = MerchantConfig.forNpc(npc);
+        if (merchant != null)
+            return new QuestDefinition.Lines(List.of(merchant.dialogue().text(Line.ACTIVITY)), List.of());
         var active = npc.getQuestState().active();
         var quest = active == null ? null : QuestConfig.settings().quests().get(active.id());
         return quest == null || !quest.enabled() ? QuestDefinition.Lines.EMPTY : quest.dialogues().forLoadout(npc.getTemplateId());

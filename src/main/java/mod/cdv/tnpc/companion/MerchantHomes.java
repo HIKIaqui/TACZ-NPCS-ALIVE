@@ -4,14 +4,19 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import mod.cdv.tnpc.dialogue.NpcConversations;
 import mod.cdv.tnpc.entity.AutoGunOperator;
 import mod.cdv.tnpc.entity.DamageEscapeEvents;
 import mod.cdv.tnpc.merchant.MerchantConfig;
+import mod.cdv.tnpc.merchant.MerchantDialogue;
+import mod.cdv.tnpc.merchant.MerchantDialogue.Line;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.LevelReader;
@@ -90,27 +95,26 @@ public final class MerchantHomes {
         String start = root.get("start").getAsString();
         String id = "tnpc_merchant_shop";
         while (nodes.has(id)) id = "_" + id;
+        var profile = MerchantConfig.forNpc(npc);
+        var dialogue = profile.dialogue();
         var startChoices = nodes.getAsJsonObject(start).getAsJsonArray("choices");
-        startChoices.add(Companions.link("About your shop…", id));
+        startChoices.add(Companions.link(dialogue.text(Line.ABOUT_SHOP), id));
         var options = new JsonArray();
         var reply = new JsonObject();
         var currentGuide = guide(npc);
         if (currentGuide == player) {
-            var rules = MerchantConfig.forNpc(npc).house();
-            String bed = rules.requiresBed() ? ", a bed" : "";
-            reply.addProperty("text", "Show me a lit room with enough open floor" + bed
-                + " and at least " + rules.minInteriorHeight() + " blocks of headroom.");
-            options.add(Companions.action("Set up your shop here.", ORDER_PREFIX + "settle"));
-            options.add(Companions.action("Stop following me.", ORDER_PREFIX + "cancel"));
+            showRequirements(nodes, id, reply, options, profile, Line.SHOWING_SHOP);
+            options.add(Companions.action(dialogue.text(Line.SETTLE_OPTION), ORDER_PREFIX + "settle"));
+            options.add(Companions.action(dialogue.text(Line.CANCEL_OPTION), ORDER_PREFIX + "cancel"));
         } else if (currentGuide != null) {
-            reply.addProperty("text", "Someone is already showing me a place for my shop.");
+            reply.addProperty("text", dialogue.text(Line.ALREADY_GUIDED));
         } else if (npc.level() instanceof ServerLevel level && shop(npc, level) != null) {
-            reply.addProperty("text", "I've set up shop here. I restock from the surrounding area each morning.");
+            reply.addProperty("text", dialogue.text(Line.HAS_SHOP));
         } else {
-            reply.addProperty("text", "I sell whatever I can source nearby. I'm looking for a room to set up shop.");
-            options.add(Companions.action("Follow me. I know a place for your shop.", ORDER_PREFIX + "invite"));
+            showRequirements(nodes, id, reply, options, profile, Line.LOOKING_FOR_SHOP);
+            options.add(Companions.action(dialogue.text(Line.INVITE_OPTION), ORDER_PREFIX + "invite"));
         }
-        options.add(Companions.link("Back.", start));
+        options.add(Companions.link(dialogue.text(Line.BACK_OPTION), start));
         reply.add("choices", options);
         nodes.add(id, reply);
         String result = root.toString();
@@ -118,14 +122,63 @@ public final class MerchantHomes {
         return result;
     }
 
-    @Nullable public static String order(AutoGunOperator npc, ServerPlayer player, String order) {
+    static void showRequirements(JsonObject nodes, String shopId, JsonObject reply, JsonArray options,
+                                 MerchantConfig.Profile profile, Line introduction) {
+        var dialogue = profile.dialogue();
+        String text = dialogue.text(introduction);
+        var requirements = houseRequirements(profile.house(), dialogue);
+        if (text.isBlank()) {
+            reply.add("text", requirements);
+            return;
+        }
+        var lines = new JsonArray();
+        lines.add(text);
+        lines.addAll(requirements);
+        reply.add("text", lines);
+
+        // ADM only shows the first six wrapped lines. Keep the requirements reachable on their own.
+        String requirementsId = shopId + "_requirements";
+        while (nodes.has(requirementsId)) requirementsId = "_" + requirementsId;
+        var details = new JsonObject();
+        details.add("text", requirements);
+        var choices = new JsonArray();
+        choices.add(Companions.link(dialogue.text(Line.BACK_OPTION), shopId));
+        details.add("choices", choices);
+        nodes.add(requirementsId, details);
+        options.add(Companions.link(dialogue.text(Line.REQUIREMENTS_OPTION), requirementsId));
+    }
+
+    static JsonArray houseRequirements(MerchantConfig.House rules, MerchantDialogue dialogue) {
+        var lines = new JsonArray();
+        // ADM expands these tokens in the client's language after receiving the dialogue.
+        lines.add(dialogue.text(Line.ROOM_REQUIREMENTS)
+            .replace("{height}", Integer.toString(rules.minInteriorHeight()))
+            .replace("{light}", Integer.toString(rules.minBlockLight()))
+            .replace("{floorSpace}", Integer.toString(CompanionHomeConfig.settings().minimumFloorBlocks())));
+        if (rules.requiresBed()) lines.add("1 × {{tacznpcs.merchant.house.bed}}");
+        for (var requirement : rules.requiredBlocks()) {
+            Component name = requirement.displayName();
+            String display = name.getContents() instanceof TranslatableContents translated && translated.getArgs().length == 0
+                ? "{{" + translated.getKey() + "}}" : name.getString();
+            String group = requirement.tag() ? " ({{tacznpcs.merchant.house.any_matching_block}})" : "";
+            lines.add(requirement.count() + " × " + display + group);
+        }
+        return lines;
+    }
+
+    public record OrderResult(boolean accepted, Component message) {}
+
+    public static OrderResult order(AutoGunOperator npc, ServerPlayer player, String order) {
         var profile = MerchantConfig.forNpc(npc);
+        var dialogue = profile == null ? MerchantDialogue.DEFAULTS : profile.dialogue();
         if (profile == null || !(npc.level() instanceof ServerLevel level) || NpcConversations.partner(npc) != player
-            || npc.isOpposedTo(player) || Companions.active(npc)) return "I can't take that order.";
+            || npc.isOpposedTo(player) || Companions.active(npc))
+            return new OrderResult(false, dialogue.message(Line.ORDER_UNAVAILABLE));
         var currentGuide = guide(npc);
         return switch (order) {
             case ORDER_PREFIX + "invite" -> {
-                if (currentGuide != null || shop(npc, level) != null) yield "I already have a place in mind.";
+                if (currentGuide != null || shop(npc, level) != null)
+                    yield new OrderResult(false, dialogue.message(Line.PLACE_ALREADY_CHOSEN));
                 var tag = edit(npc);
                 tag.putUUID("guide", player.getUUID());
                 tag.remove("dangerUntil");
@@ -134,25 +187,29 @@ public final class MerchantHomes {
                 npc.aim(false);
                 npc.getNavigation().stop();
                 npc.endResting();
-                yield null;
+                yield new OrderResult(true, dialogue.message(Line.INVITE_ACCEPTED));
             }
-            case ORDER_PREFIX + "settle" -> currentGuide == player
-                ? settle(npc, player, level, profile.house()) : "I'm waiting for my guide.";
+            case ORDER_PREFIX + "settle" -> {
+                if (currentGuide != player) yield new OrderResult(false, dialogue.message(Line.WAITING_FOR_GUIDE));
+                Component error = settle(npc, player, level, profile);
+                yield error == null ? new OrderResult(true, dialogue.message(Line.SETTLE_ACCEPTED)) : new OrderResult(false, error);
+            }
             case ORDER_PREFIX + "cancel" -> {
-                if (currentGuide != player) yield "I'm waiting for my guide.";
+                if (currentGuide != player) yield new OrderResult(false, dialogue.message(Line.WAITING_FOR_GUIDE));
                 stopEscort(npc);
-                yield null;
+                yield new OrderResult(true, dialogue.message(Line.CANCEL_ACCEPTED));
             }
-            default -> "I can't take that order.";
+            default -> new OrderResult(false, dialogue.message(Line.ORDER_UNAVAILABLE));
         };
     }
 
-    @Nullable private static String settle(AutoGunOperator npc, ServerPlayer player, ServerLevel level, MerchantConfig.House rules) {
-        if (threat(npc) != null) return "It's too dangerous right now. Ask me again when it's safe.";
+    @Nullable private static Component settle(AutoGunOperator npc, ServerPlayer player, ServerLevel level, MerchantConfig.Profile profile) {
+        var dialogue = profile.dialogue();
+        if (threat(npc) != null) return dialogue.message(Line.UNSAFE);
         var room = CompanionHomes.inspect(level, player.blockPosition());
-        if (room == null) return "I need a covered room with enough open floor space.";
-        if (!room.floor().contains(npc.blockPosition())) return "Let me follow you inside the room first.";
-        String issue = validate(level, room, rules);
+        if (room == null) return dialogue.message(Line.INVALID_ROOM);
+        if (!room.floor().contains(npc.blockPosition())) return dialogue.message(Line.NOT_INSIDE);
+        Component issue = validate(level, room, profile.house(), dialogue);
         if (issue != null) return issue;
         var tag = edit(npc);
         tag.putString("dimension", level.dimension().location().toString());
@@ -165,12 +222,12 @@ public final class MerchantHomes {
         return null;
     }
 
-    @Nullable static String validate(LevelReader level, HomeRoom.Room room, MerchantConfig.House rules) {
+    @Nullable static Component validate(LevelReader level, HomeRoom.Room room, MerchantConfig.House rules, MerchantDialogue dialogue) {
         Set<BlockPos> fixtures = new HashSet<>();
         int clearColumns = 0;
         for (BlockPos feet : room.floor()) {
             if (level.getBrightness(LightLayer.BLOCK, feet) < rules.minBlockLight())
-                return "The shop needs more light. I need block light " + rules.minBlockLight() + " across the floor.";
+                return dialogue.format(Line.TOO_DARK, Map.of("light", Component.literal(Integer.toString(rules.minBlockLight()))));
             boolean clear = true;
             for (int dy = 0; dy < rules.minInteriorHeight(); dy++) {
                 BlockPos pos = feet.above(dy);
@@ -190,15 +247,21 @@ public final class MerchantHomes {
             }
         }
         if (clearColumns < CompanionHomeConfig.settings().minimumFloorBlocks())
-            return "I need enough open floor with at least " + rules.minInteriorHeight() + " blocks of headroom.";
+            return dialogue.format(Line.LOW_CEILING, Map.of("height", Component.literal(Integer.toString(rules.minInteriorHeight()))));
         var states = fixtures.stream().map(level::getBlockState).toList();
         if (rules.requiresBed() && states.stream().noneMatch(state ->
             state.getBlock() instanceof BedBlock && state.getValue(BedBlock.PART) == BedPart.HEAD)) {
-            return "I need a bed inside this room.";
+            return dialogue.format(Line.MISSING_BED, Component.translatable("tacznpcs.merchant.house.missing_bed"), Map.of());
         }
         for (var requirement : rules.requiredBlocks()) {
-            if (states.stream().filter(requirement::matches).count() < requirement.count())
-                return "I need " + requirement.count() + " × " + requirement.selector() + " inside this room.";
+            long missing = requirement.count() - states.stream().filter(requirement::matches).count();
+            if (missing > 0) {
+                String key = requirement.tag() ? "tacznpcs.merchant.house.missing_group" : "tacznpcs.merchant.house.missing_block";
+                var name = requirement.displayName();
+                return dialogue.format(requirement.tag() ? Line.MISSING_GROUP : Line.MISSING_BLOCK,
+                    Component.translatable(key, missing, name),
+                    Map.of("count", Component.literal(Long.toString(missing)), "block", name));
+            }
         }
         return null;
     }

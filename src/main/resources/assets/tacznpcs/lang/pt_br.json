@@ -1,5 +1,12 @@
 {
   "entity.tacznpcs.npc": "NPC armado",
+  "tacznpcs.merchant.house.room": "Teto, chão livre, luz e pelo menos",
+  "tacznpcs.merchant.house.headroom": "blocos de altura livre.",
+  "tacznpcs.merchant.house.bed": "Cama",
+  "tacznpcs.merchant.house.any_matching_block": "qualquer bloco desse grupo",
+  "tacznpcs.merchant.house.missing_bed": "Preciso de uma cama aqui dentro.",
+  "tacznpcs.merchant.house.missing_block": "Ainda preciso de %1$s × %2$s aqui dentro.",
+  "tacznpcs.merchant.house.missing_group": "Ainda preciso de %1$s × %2$s aqui dentro (qualquer bloco desse grupo).",
   "tacznpcs.config.title": "Configurações locais de TACZ NPCs Alive",
   "tacznpcs.config.scope.global": "Global",
   "tacznpcs.config.scope.faction": "Facção: %s",

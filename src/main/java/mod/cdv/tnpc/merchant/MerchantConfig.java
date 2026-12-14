@@ -15,10 +15,12 @@ import java.util.TreeMap;
 import mod.cdv.tnpc.entity.AutoGunOperator;
 import mod.cdv.tnpc.reputation.ReputationConfig;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.state.BlockState;
+import org.apache.commons.lang3.StringUtils;
 import org.jetbrains.annotations.Nullable;
 
 public final class MerchantConfig {
@@ -28,6 +30,7 @@ public final class MerchantConfig {
             "xpPerCurrencyUnit": 0.1,
             "killReputationPenalty": 50,
             "fleeDuringEscort": true,
+            "dialogue": %s,
             "prices": {
               "defaultPrice": 1,
               "byItem": {"minecraft:iron_sword": 10}
@@ -48,11 +51,17 @@ public final class MerchantConfig {
             }
           }
         }
-        """;
+        """.formatted(MerchantDialogue.defaultJson().replace("\n", "\n    "));
 
     public record Requirement(String selector, ResourceLocation id, boolean tag, int count) {
         public boolean matches(BlockState state) {
             return tag ? state.is(BlockTags.create(id)) : state.is(BuiltInRegistries.BLOCK.get(id));
+        }
+
+        public Component displayName() {
+            if (!tag) return BuiltInRegistries.BLOCK.get(id).getName();
+            var name = StringUtils.capitalize(id.getPath().replaceAll("[_./-]+", " ").strip());
+            return Component.literal(name);
         }
     }
 
@@ -72,7 +81,7 @@ public final class MerchantConfig {
     }
 
     public record Profile(BigDecimal xpPerCurrencyUnit, int killReputationPenalty,
-                          boolean fleeDuringEscort, House house, Restock restock, Prices prices) {}
+                          boolean fleeDuringEscort, House house, Restock restock, Prices prices, MerchantDialogue dialogue) {}
 
     private static volatile Map<String, Profile> profiles = Map.of();
 
@@ -99,12 +108,13 @@ public final class MerchantConfig {
                 String id = entry.getKey();
                 if (!id.matches("[a-z0-9_.-]+")) throw new IllegalArgumentException("Invalid profile ID");
                 var data = entry.getValue().getAsJsonObject();
-                keys(data, Set.of("xpPerCurrencyUnit", "killReputationPenalty", "fleeDuringEscort", "house", "restock", "prices"));
+                keys(data, Set.of("xpPerCurrencyUnit", "killReputationPenalty", "fleeDuringEscort", "house", "restock", "prices", "dialogue"));
                 var rate = data.has("xpPerCurrencyUnit") ? number(data.get("xpPerCurrencyUnit")) : new BigDecimal("0.1");
                 if (rate.signum() < 0 || rate.compareTo(BigDecimal.valueOf(1_000_000)) > 0
                     || rate.stripTrailingZeros().scale() > 12) throw new IllegalArgumentException("Invalid xpPerCurrencyUnit");
                 result.put(id, new Profile(rate, integer(data, "killReputationPenalty", 50, 0, ReputationConfig.LIMIT),
-                    bool(data, "fleeDuringEscort", true), house(object(data, "house")), restock(object(data, "restock")), prices(object(data, "prices"))));
+                    bool(data, "fleeDuringEscort", true), house(object(data, "house")), restock(object(data, "restock")),
+                    prices(object(data, "prices")), MerchantDialogue.parse(object(data, "dialogue"))));
             } catch (RuntimeException error) {
                 throw new IllegalArgumentException("Merchant profile " + entry.getKey() + ": " + error.getMessage(), error);
             }

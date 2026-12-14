@@ -207,15 +207,9 @@ public final class NpcConversations {
         }
         if (event.getChoice().id().startsWith(MerchantHomes.ORDER_PREFIX)) {
             event.setCanceled(true);
-            String order = event.getChoice().id();
-            String error = MerchantHomes.order(npc, event.getPlayer(), order);
-            String reply = switch (order) {
-                case MerchantHomes.ORDER_PREFIX + "invite" -> "Lead the way.";
-                case MerchantHomes.ORDER_PREFIX + "settle" -> "This will do. I'll set up shop here.";
-                default -> "All right.";
-            };
-            mod.cdv.tnpc.inventory.NpcInventoryTrades.message(event.getPlayer(), error == null ? reply : error);
-            if (error == null) close(talk);
+            var result = MerchantHomes.order(npc, event.getPlayer(), event.getChoice().id());
+            event.getPlayer().displayClientMessage(result.message(), true);
+            if (result.accepted()) close(talk);
             return;
         }
         if (event.getChoice().id().startsWith("tnpc_home_")) {
