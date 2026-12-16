@@ -20,7 +20,7 @@ public final class MerchantMovementGoal extends Goal {
     @Override
     public boolean canUse() {
         if (!(npc.level() instanceof ServerLevel level) || !MerchantConfig.isMerchant(npc)
-            || npc.getTarget() != null) return false;
+            || npc.isSleeping() || npc.getTarget() != null) return false;
         if (MerchantHomes.threat(npc) != null) return true;
         var guide = MerchantHomes.escort(npc, level);
         if (guide != null) return npc.distanceToSqr(guide) > 4 || !npc.getSensing().hasLineOfSight(guide);

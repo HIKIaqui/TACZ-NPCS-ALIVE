@@ -67,6 +67,8 @@ import mod.cdv.tnpc.reputation.FactionExposure;
 import mod.cdv.tnpc.reputation.NpcKillReputation;
 import mod.cdv.tnpc.reputation.ReputationConfig;
 import mod.cdv.tnpc.travel.WalkToTravelDestinationGoal;
+import mod.cdv.tnpc.settlement.SettlementSleepGoal;
+import mod.cdv.tnpc.settlement.SettlementWorkGoal;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
@@ -260,7 +262,9 @@ implements IGunOperator {
         this.goalSelector.addGoal(3, new mod.cdv.tnpc.companion.CatchUpGoal(this));
         this.minorRetaliation = new MinorRetaliationGoal(this);
         this.goalSelector.addGoal(6, this.minorRetaliation);
+        this.goalSelector.addGoal(7, new SettlementSleepGoal(this));
         this.goalSelector.addGoal(7, new mod.cdv.tnpc.companion.CompanionGoal(this));
+        this.goalSelector.addGoal(8, new SettlementWorkGoal(this));
         this.goalSelector.addGoal(8, new InvestigatePlayerAlertGoal(this));
         this.goalSelector.addGoal(8, new WalkToTravelDestinationGoal(this));
         this.goalSelector.addGoal(8, new OpenDoorGoal(this, true) {
@@ -410,6 +414,7 @@ implements IGunOperator {
     public void setRestFood(ItemStack stack) { this.entityData.set(REST_FOOD, stack); }
 
     public ItemStack getDisplayedHandItem(InteractionHand hand) {
+        if (this.isSleeping()) return ItemStack.EMPTY;
         if (!this.entityData.get(RESTING)) return this.getItemInHand(hand);
         if (hand == InteractionHand.OFF_HAND) return this.getRestFood();
         ItemStack weapon = this.getMainHandItem();
@@ -655,7 +660,7 @@ implements IGunOperator {
             MerchantHomes.tick(this, serverLevel);
             var merchant = MerchantConfig.forNpc(this);
             if (merchant != null) MerchantCommerce.tick(this, serverLevel, merchant);
-            else this.offlineActions.tick(this, serverLevel);
+            else if (!isSleeping()) this.offlineActions.tick(this, serverLevel);
         }
         if (this.isRemoved()) return;
         if (!this.level().isClientSide && this.isAlive()) {
@@ -669,6 +674,7 @@ implements IGunOperator {
             PlayerCombatAlerts.tick(this, now);
             if (this.getTarget() != null || this.isOnFire()) this.becomeAlert();
         }
+        if (this.level() instanceof ServerLevel level) SettlementSleepGoal.wakeIfNeeded(this, level);
         super.tick();
         this.onTickServerSide();
         if ((this.getTarget() != null || this.meleeCooldown != 0) && this.hasMelee() && (this.getTarget()==null || mod.cdv.tnpc.companion.CompanionCombat.permits(this,this.getTarget()))) {

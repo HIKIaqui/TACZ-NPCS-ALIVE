@@ -6,6 +6,7 @@ import mod.cdv.tnpc.dialogue.NpcConversations;
 import mod.cdv.tnpc.entity.AutoGunOperator;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
@@ -13,6 +14,8 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.block.BedBlock;
+import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
@@ -72,6 +75,23 @@ public final class CompanionHomes {
     @Nullable static HomeRoom.Room inspect(ServerLevel level, BlockPos start) {
         var settings = CompanionHomeConfig.settings();
         return HomeRoom.inspect(level, start, settings.minimumFloorBlocks(), settings.maximumFloorBlocks());
+    }
+
+    @Nullable public static BlockPos findUnoccupiedBed(ServerLevel level, BlockPos anchor) {
+        var room = inspect(level, anchor);
+        if (room == null) return null;
+        BlockPos closest = null;
+        for (BlockPos pos : room.floor()) {
+            for (Direction side : Direction.Plane.HORIZONTAL) {
+                BlockPos bed = pos.relative(side);
+                if (!HomeRoom.hasRoof(level, bed)) continue;
+                var state = level.getBlockState(bed);
+                if (!(state.getBlock() instanceof BedBlock) || state.getValue(BedBlock.PART) != BedPart.HEAD
+                    || state.getValue(BedBlock.OCCUPIED)) continue;
+                if (closest == null || bed.distSqr(anchor) < closest.distSqr(anchor)) closest = bed;
+            }
+        }
+        return closest;
     }
 
     static boolean setHome(AutoGunOperator npc, ServerLevel level) {

@@ -12,6 +12,7 @@ import mod.cdv.tnpc.entity.AutoGunOperator;
 import mod.cdv.tnpc.entity.EntityEvents;
 import mod.cdv.tnpc.entity.EntityRegistry;
 import mod.cdv.tnpc.network.NetworkManager;
+import mod.cdv.tnpc.settlement.NpcSchematics;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
@@ -80,6 +81,8 @@ public class TNPC {
                 context.getSource().sendFailure(Component.literal("Biome travel reload failed; previous settings retained."));
             if (!mod.cdv.tnpc.companion.CompanionHomeConfig.load(context.getSource().getServer()))
                 context.getSource().sendFailure(Component.literal("Follower home reload failed; previous settings retained."));
+            if (!NpcSchematics.reload(context.getSource().getServer()))
+                context.getSource().sendFailure(Component.literal("NPC schematics reload failed. Check the server log."));
             boolean templatesLoaded = TemplateDataManager.init(context.getSource().getServer());
             if (!templatesLoaded) context.getSource().sendFailure(Component.literal("NPC templates or merchant profiles reload failed. See server log."));
             if (!mod.cdv.tnpc.reputation.ReputationConfig.load(context.getSource().getServer()))

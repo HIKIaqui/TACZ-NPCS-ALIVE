@@ -3,6 +3,7 @@ package mod.cdv.tnpc.companion;
 import java.util.EnumSet;
 import mod.cdv.tnpc.dialogue.NpcConversations;
 import mod.cdv.tnpc.entity.AutoGunOperator;
+import mod.cdv.tnpc.entity.ai.NpcWorkReach;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.ai.goal.Goal;
@@ -12,7 +13,7 @@ import org.jetbrains.annotations.Nullable;
 public final class ExpeditionDeliveryGoal extends Goal {
     private final AutoGunOperator npc;
     @Nullable private BlockPos destination;
-    @Nullable private HomeFarmingGoal.Route route;
+    @Nullable private NpcWorkReach.Route route;
     private long nextCheck;
     private long deadline;
     private boolean working;
@@ -39,7 +40,7 @@ public final class ExpeditionDeliveryGoal extends Goal {
         var chest = HomeSupplies.chest(level, pos);
         if (chest == null || npc.getNpcInventory().expeditionLoot().stream().noneMatch(stack -> HomeSupplies.hasSpace(chest, stack)))
             return false;
-        var planned = HomeFarmingGoal.route(npc, level, pos);
+        var planned = NpcWorkReach.route(npc, level, pos, 1);
         if (planned == null) return false;
         destination = pos;
         route = planned;
@@ -63,7 +64,7 @@ public final class ExpeditionDeliveryGoal extends Goal {
         if (destination == null || !(npc.level() instanceof ServerLevel level)) return;
         var target = Vec3.atCenterOf(destination);
         npc.getLookControl().setLookAt(target.x, target.y, target.z);
-        if (!HomeFarmingGoal.inReach(npc, level, npc.getEyePosition(), destination)) {
+        if (!NpcWorkReach.inReach(npc, level, npc.getEyePosition(), destination)) {
             if (npc.getNavigation().isDone()) destination = null;
             return;
         }

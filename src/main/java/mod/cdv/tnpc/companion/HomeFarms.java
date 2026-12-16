@@ -8,6 +8,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import mod.cdv.tnpc.entity.AutoGunOperator;
+import mod.cdv.tnpc.entity.ai.NpcWorkReach;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
@@ -103,13 +104,13 @@ final class HomeFarms {
         var missing = new LinkedHashSet<String>();
         var marked = HomeChestOrders.target(npc, HomeChestOrders.Purpose.FARM);
         if (marked != null) {
-            return HomeSupplies.chest(level, marked) != null && HomeFarmingGoal.route(npc, level, marked) != null
+            return HomeSupplies.chest(level, marked) != null && NpcWorkReach.route(npc, level, marked, 1) != null
                 ? null : "I can't reach the farming chest. Show me another chest or switch to automatic storage.";
         }
         var chests = storage(npc, level, farm);
         for (var sample : samples) {
             boolean accepted = chests.stream().anyMatch(pos -> HomeSupplies.containsItem(HomeSupplies.chest(level, pos), sample)
-                && reachable.computeIfAbsent(pos, target -> HomeFarmingGoal.route(npc, level, target) != null));
+                && reachable.computeIfAbsent(pos, target -> NpcWorkReach.route(npc, level, target, 1) != null));
             if (!accepted) missing.add(sample.getHoverName().getString());
         }
         if (missing.isEmpty()) return null;
@@ -127,7 +128,7 @@ final class HomeFarms {
         }
         crops.sort(Comparator.comparingDouble(pos -> pos.distSqr(origin)));
         for (BlockPos pos : crops.stream().limit(32).toList()) {
-            if (HomeFarmingGoal.route(npc, level, pos) == null) continue;
+            if (NpcWorkReach.route(npc, level, pos, 1) == null) continue;
             return new Farm(level.dimension().location().toString(), connectedBeds(level, pos, min, max));
         }
         return null;

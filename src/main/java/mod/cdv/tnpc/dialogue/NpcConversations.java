@@ -135,7 +135,7 @@ public final class NpcConversations {
     }
     private static boolean available(AutoGunOperator npc, ServerPlayer player) {
         boolean owner=mod.cdv.tnpc.companion.Companions.owns(npc,player);
-        if (config == null || !config.enabled() || !npc.isAlive() || npc.isRemoved() || !player.isAlive()
+        if (config == null || !config.enabled() || !npc.isAlive() || npc.isRemoved() || npc.isSleeping() || !player.isAlive()
             || player.isSpectator() || npc.level() != player.level() || npc.getTemplate() == null
             || (!owner && (npc.getTarget() != null || npc.isOnAlert() || npc.hurtTime > 0 || npc.isOnFire())) || npc.isOpposedTo(player)
             || MerchantHomes.panicking(npc) || npc.getVehicle() != null || npc.isPassenger() || npc.isLeashed()

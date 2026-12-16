@@ -6,17 +6,16 @@ import java.util.EnumSet;
 import java.util.List;
 import mod.cdv.tnpc.dialogue.NpcConversations;
 import mod.cdv.tnpc.entity.AutoGunOperator;
+import mod.cdv.tnpc.entity.ai.NpcWorkReach;
+import mod.cdv.tnpc.entity.ai.NpcWorkReach.Route;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.CropBlock;
-import net.minecraft.world.level.pathfinder.Path;
-import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.BlockSnapshot;
 import net.neoforged.neoforge.event.EventHooks;
@@ -25,9 +24,7 @@ import org.jetbrains.annotations.Nullable;
 public final class HomeFarmingGoal extends Goal {
     private static final int TIMEOUT = 240;
     private static final int RETRY = 60;
-    private static final double REACH_SQUARED = 9;
 
-    record Route(@Nullable Path path) {}
     private record Job(BlockPos target, Route route, @Nullable ItemStack delivery) {}
 
     private final AutoGunOperator npc;
@@ -72,7 +69,7 @@ public final class HomeFarmingGoal extends Goal {
         for (BlockPos pos : candidates) {
             var crop = HomeFarms.crop(level, pos);
             if (crop == null || !crop.outputs().stream().allMatch(item -> hasSpace(level, chests, new ItemStack(item)))) continue;
-            var route = route(npc, level, pos);
+            var route = NpcWorkReach.route(npc, level, pos, 1);
             if (route != null) return new Job(pos, route, null);
         }
         return null;
@@ -82,7 +79,7 @@ public final class HomeFarmingGoal extends Goal {
         for (var stack : harvest) {
             for (BlockPos pos : chests) {
                 if (!accepts(level, pos, stack)) continue;
-                var route = route(npc, level, pos);
+                var route = NpcWorkReach.route(npc, level, pos, 1);
                 if (route != null) return new Job(pos, route, stack);
             }
         }
@@ -121,7 +118,7 @@ public final class HomeFarmingGoal extends Goal {
         BlockPos target = job.target();
         var point = Vec3.atCenterOf(target);
         npc.getLookControl().setLookAt(point.x, point.y, point.z);
-        if (!inReach(npc, level, npc.getEyePosition(), target)) {
+        if (!NpcWorkReach.inReach(npc, level, npc.getEyePosition(), target)) {
             if (npc.getNavigation().isDone()) job = null;
             return;
         }
@@ -203,32 +200,4 @@ public final class HomeFarmingGoal extends Goal {
         npc.getNavigation().stop();
     }
 
-    @Nullable static Route route(AutoGunOperator npc, ServerLevel level, BlockPos target) {
-        if (inReach(npc, level, npc.getEyePosition(), target)) return new Route(null);
-        var stands = new ArrayList<BlockPos>();
-        for (BlockPos pos : BlockPos.betweenClosed(target.offset(-2, -1, -2), target.offset(2, 1, 2))) {
-            if (!level.hasChunkAt(pos) || !level.getWorldBorder().isWithinBounds(pos)
-                || level.getBlockState(pos.below()).getCollisionShape(level, pos.below()).isEmpty()) continue;
-            var eye = Vec3.atBottomCenterOf(pos).add(0, npc.getEyeHeight(), 0);
-            if (inReach(npc, level, eye, target) && level.getBlockState(pos).getCollisionShape(level, pos).isEmpty()
-                && level.getBlockState(pos.above()).getCollisionShape(level, pos.above()).isEmpty()) stands.add(pos.immutable());
-        }
-        stands.sort(Comparator.comparingDouble(pos -> pos.distSqr(npc.blockPosition())));
-        for (var stand : stands.stream().limit(8).toList()) {
-            var path = npc.getNavigation().createPath(stand, 0);
-            if (path != null && path.canReach()) return new Route(path);
-        }
-        return null;
-    }
-
-    static boolean inReach(AutoGunOperator npc, ServerLevel level, Vec3 eye, BlockPos target) {
-        var center = Vec3.atCenterOf(target);
-        if (eye.distanceToSqr(center) > REACH_SQUARED || !level.hasChunkAt(target) || !level.getWorldBorder().isWithinBounds(target))
-            return false;
-        var source = BlockPos.containing(eye);
-        if (!level.hasChunkAt(source) || !level.hasChunkAt(new BlockPos(source.getX(), target.getY(), target.getZ()))
-            || !level.hasChunkAt(new BlockPos(target.getX(), target.getY(), source.getZ()))) return false;
-        var hit = level.clip(new ClipContext(eye, center, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, npc));
-        return hit.getType() == HitResult.Type.MISS || hit.getBlockPos().equals(target);
-    }
 }

@@ -42,7 +42,8 @@ public final class NpcTravel {
     }
 
     public static boolean eligible(AutoGunOperator npc, ServerLevel level) {
-        if (Companions.active(npc) || mod.cdv.tnpc.merchant.MerchantConfig.isMerchant(npc)) return false;
+        if (Companions.active(npc) || mod.cdv.tnpc.merchant.MerchantConfig.isMerchant(npc)
+            || mod.cdv.tnpc.settlement.SettlementLedger.hasAssignment(npc)) return false;
         var p = OfflineConfig.forLoadout(npc.getTemplateId());
         var a = p.actions().get("move");
         var active = npc.getQuestState().active();
@@ -62,7 +63,8 @@ public final class NpcTravel {
         return true;
     }
     public static boolean questTravelEnabled(AutoGunOperator npc) {
-        if (!TravelConfig.settings().enabled() || mod.cdv.tnpc.merchant.MerchantConfig.isMerchant(npc)) return false;
+        if (!TravelConfig.settings().enabled() || mod.cdv.tnpc.merchant.MerchantConfig.isMerchant(npc)
+            || mod.cdv.tnpc.settlement.SettlementLedger.hasAssignment(npc)) return false;
         var profile = OfflineConfig.forLoadout(npc.getTemplateId());
         var move = profile.actions().get("move");
         return profile.enabled() && move != null && move.enabled();

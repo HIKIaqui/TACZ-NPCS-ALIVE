@@ -1,0 +1,10 @@
+{
+  "id": "tacznpcs:abrigo_2",
+  "template": "tacznpcs:npc/abrigo_2",
+  "type": "shelter",
+  "factions": ["villagers"],
+  "loadouts": ["builder"],
+  "capacity": 2,
+  "defaultMaterial": "minecraft:oak_planks",
+  "upgradesTo": ["tacznpcs:abrigo_4"]
+}

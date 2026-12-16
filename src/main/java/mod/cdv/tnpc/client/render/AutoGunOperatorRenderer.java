@@ -69,6 +69,9 @@ extends HumanoidMobRenderer<AutoGunOperator, AutoGunOperatorModel> {
         plr.yBodyRot = op.yBodyRot;
         plr.yBodyRotO = op.yBodyRotO;
         plr.setPose(op.getPose());
+        var sleepingPos = op.getSleepingPos();
+        if (sleepingPos.isPresent()) plr.setSleepingPos(sleepingPos.get());
+        else if (plr.isSleeping()) plr.clearSleepingPos();
         plr.setSprinting(op.isSprinting());
         plr.setShiftKeyDown(op.isCrouching());
         plr.hurtTime = op.hurtTime;

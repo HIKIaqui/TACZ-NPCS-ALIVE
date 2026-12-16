@@ -206,6 +206,15 @@ public final class DefaultConfigJson {
       "monster": -100
     }
   },
+  "builder": {
+    "skin": {"id": "tacznpcs:entity/villager1.png"},
+    "faction": "villagers",
+    "relations": {
+      "villagers": 50,
+      "illagers": -100,
+      "monster": -100
+    }
+  },
   "merchant": {
     "equipment": {
       "table": "tacznpcs:npc/villager",
