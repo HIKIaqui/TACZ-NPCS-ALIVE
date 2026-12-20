@@ -25,7 +25,7 @@ public final class HomeChestAnimation {
 
     private HomeChestAnimation() {}
 
-    static void open(ServerLevel level, BlockPos pos, Container inventory) {
+    public static void open(ServerLevel level, BlockPos pos, Container inventory) {
         if (!level.hasChunkAt(pos)) return;
         var state = level.getBlockState(pos);
         if (!(state.getBlock() instanceof ChestBlock)) return;

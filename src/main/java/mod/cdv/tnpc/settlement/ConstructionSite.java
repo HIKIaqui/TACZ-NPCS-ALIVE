@@ -28,6 +28,7 @@ final class ConstructionSite {
     private static final int PLACE_FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
 
     record Upgrade(@Nullable BuildingPlan plan, @Nullable String blocker) {}
+    record Plot(BlockPos origin, BuildingPlan plan) {}
     private record Groundwork(List<BlockPos> supports, List<BlockPos> cuts) {}
 
     private ConstructionSite() {}
@@ -37,7 +38,7 @@ final class ConstructionSite {
                          List<NpcSchematics.Model> expansions) {
         BlockPos center = npc.blockPosition();
         BlockPos fallback = null;
-        for (int radius : new int[] {5, 9, 13, 17}) {
+        for (int radius : new int[] {5, 9, 13, 17, 20, 24}) {
             int first = npc.getRandom().nextInt(4);
             for (int i = 0; i < 4; i++) {
                 Direction side = Direction.from2DDataValue((first + i) % 4);
@@ -46,7 +47,7 @@ final class ConstructionSite {
                 int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, location.getX(), location.getZ());
                 if (Math.abs(y - center.getY()) > 3) continue;
                 var origin = new BlockPos(location.getX() - plan.size().getX() / 2, y, location.getZ() - plan.size().getZ() / 2);
-                if (ledger.overlaps(plan.bounds(origin).inflate(1), null) || !fits(level, origin, plan, null)) continue;
+                if (!ledger.plotAvailable(origin, plan, null) || !fits(level, origin, plan, null)) continue;
                 if (expansions.isEmpty()) return origin;
                 for (var expansion : expansions) {
                     var future = prepareUpgrade(level, origin, expansion, plan).plan();
@@ -56,6 +57,40 @@ final class ConstructionSite {
             }
         }
         return fallback;
+    }
+
+    @Nullable
+    static Plot findPlot(AutoGunOperator npc, ServerLevel level, SettlementLedger ledger,
+                         SettlementLedger.Site home, BuildingPlan plan) {
+        var center = home.center();
+        // Survey only loaded terrain. Prefer nearby level sites, then the least earthwork.
+        Plot best = null;
+        int bestCost = Integer.MAX_VALUE;
+        int first = npc.getRandom().nextInt(4);
+        for (int radius : new int[] { 20, 22, 24 }) {
+            for (int offset : new int[] { 0, -6, 6, -12, 12, 18, radius }) {
+                for (int i = 0; i < 4; i++) {
+                    Direction dir = Direction.from2DDataValue((first + i) % 4);
+                    BlockPos pos = center.relative(dir, radius).relative(dir.getClockWise(), offset);
+                    if (!level.hasChunkAt(pos) || !level.getWorldBorder().isWithinBounds(pos)) continue;
+                    int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, pos.getX(), pos.getZ());
+                    if (Math.abs(y - center.getY()) > 4) continue;
+                    var corner = new BlockPos(pos.getX() - plan.size().getX() / 2, y, pos.getZ() - plan.size().getZ() / 2);
+                    if (!ledger.plotAvailable(corner, plan, null)) continue;
+                    for (int dy : new int[] { 0, -1, 1 }) {
+                        var start = corner.offset(0, dy, 0);
+                        var terrain = new Groundwork(new ArrayList<>(), new ArrayList<>());
+                        if (obstruction(level, start, plan, null, terrain) != null) continue;
+                        int cost = terrain.cuts().size() + terrain.supports().size();
+                        if (cost >= bestCost) continue;
+                        best = new Plot(start, plan.withGroundwork(null, terrain.supports(), terrain.cuts()));
+                        if (cost == 0) return best;
+                        bestCost = cost;
+                    }
+                }
+            }
+        }
+        return best;
     }
 
     static boolean fits(ServerLevel level, BlockPos origin, BuildingPlan plan, @Nullable BuildingPlan previous) {
@@ -125,6 +160,11 @@ final class ConstructionSite {
         if (actual.equals(wanted)) return true;
         // Sleeping and door interaction may update properties while an adjacent phase is under construction.
         if (!actual.is(wanted.getBlock())) return false;
+        // Growth, soil hydration and leaf distance change as the plot matures.
+        if (actual.is(Blocks.FARMLAND) || actual.getBlock() instanceof net.minecraft.world.level.block.CropBlock)
+            return true;
+        if (actual.hasProperty(BlockStateProperties.DISTANCE))
+            actual = actual.setValue(BlockStateProperties.DISTANCE, wanted.getValue(BlockStateProperties.DISTANCE));
         if (actual.hasProperty(BlockStateProperties.OCCUPIED))
             actual = actual.setValue(BlockStateProperties.OCCUPIED, wanted.getValue(BlockStateProperties.OCCUPIED));
         if (actual.hasProperty(BlockStateProperties.OPEN))

@@ -19,6 +19,7 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.BedBlock;
@@ -33,10 +34,38 @@ public final class SettlementLedger extends SavedData {
     private static final int NEARBY = 24;
     private static final Factory<SettlementLedger> FACTORY = new Factory<>(SettlementLedger::new, SettlementLedger::load);
 
+    // A fixed center keeps new housing within walking distance instead of chaining settlements across a biome.
+    static final int VILLAGE_RADIUS = 40;
+
+    static final class Village {
+        final UUID id;
+        final Site anchor;
+        final List<Site> homes = new ArrayList<>();
+        final Map<String, Site> support = new LinkedHashMap<>();
+        long nextSurvey;
+        @Nullable String supportBlocker;
+
+        Village(UUID id, Site anchor) {
+            this.id = id;
+            this.anchor = anchor;
+        }
+
+        int population() {
+            return homes.stream().mapToInt(home -> home.residents.size()).sum();
+        }
+
+        double distance(BlockPos pos) {
+            return anchor.origin.distSqr(pos);
+        }
+    }
+
     static final class Site {
         final UUID id;
         final String faction;
         final BlockPos origin;
+        Village village;
+        final Map<ResourceLocation, Long> pending = new LinkedHashMap<>();
+        long productionDay = Long.MIN_VALUE;
         final Map<UUID, BlockPos> residents = new LinkedHashMap<>();
         final Set<UUID> applicants = new LinkedHashSet<>();
         @Nullable BuildingPlan completed;
@@ -77,6 +106,15 @@ public final class SettlementLedger extends SavedData {
             return project == null && completed != null && !applicants.isEmpty() && residents.size() >= capacity();
         }
 
+        boolean owns(Site building) {
+            return this == building || village != null && village == building.village;
+        }
+
+        BlockPos center() {
+            var size = layout().size();
+            return origin.offset(size.getX() / 2, 0, size.getZ() / 2);
+        }
+
         CompoundTag save() {
             var tag = new CompoundTag();
             tag.putUUID("id", id);
@@ -89,6 +127,13 @@ public final class SettlementLedger extends SavedData {
             residents.forEach((npc, bed) -> members.add(member(npc, bed)));
             applicants.forEach(npc -> members.add(member(npc, null)));
             tag.put("members", members);
+            if (village != null) tag.putUUID("village", village.id);
+            if (productionDay != Long.MIN_VALUE) tag.putLong("productionDay", productionDay);
+            if (!pending.isEmpty()) {
+                var remaining = new CompoundTag();
+                pending.forEach((item, count) -> remaining.putLong(item.toString(), count));
+                tag.put("pending", remaining);
+            }
             return tag;
         }
 
@@ -108,6 +153,11 @@ public final class SettlementLedger extends SavedData {
                 site.finished.or(bits.get(0, site.work.size()));
             }
             site.layout();
+            if (tag.contains("productionDay", Tag.TAG_LONG)) site.productionDay = tag.getLong("productionDay");
+            var remaining = tag.getCompound("pending");
+            for (String key : remaining.getAllKeys()) {
+                if (remaining.getLong(key) > 0) site.pending.put(ResourceLocation.parse(key), remaining.getLong(key));
+            }
             var members = tag.getList("members", Tag.TAG_COMPOUND);
             for (int i = 0; i < members.size(); i++) {
                 var member = members.getCompound(i);
@@ -121,9 +171,21 @@ public final class SettlementLedger extends SavedData {
     }
 
     private final Map<UUID, Site> sites = new LinkedHashMap<>();
+    private final Map<UUID, Village> villages = new LinkedHashMap<>();
+    private final List<Site> buildings = new ArrayList<>();
     private final Map<UUID, Site> membership = new HashMap<>();
     private final Map<Long, List<Site>> byChunk = new HashMap<>();
     private final ListTag unreadable = new ListTag();
+    private final ListTag unreadableSupport = new ListTag();
+    private long lastDay = Long.MIN_VALUE;
+
+    void tick(ServerLevel level) {
+        if (villages.isEmpty()) return;
+        long day = SettlementStorage.day(level);
+        if (lastDay == day && level.getGameTime() % 100 != 0) return;
+        lastDay = day;
+        SettlementStorage.tick(level, this, day);
+    }
 
     public static SettlementLedger get(ServerLevel level) {
         return level.getDataStorage().computeIfAbsent(FACTORY, "tacznpcs_settlements");
@@ -157,17 +219,69 @@ public final class SettlementLedger extends SavedData {
     }
 
     Collection<Site> sites() { return sites.values(); }
+    Collection<Village> villages() { return villages.values(); }
 
     boolean overlaps(AABB bounds, @Nullable Site except) {
-        return sites.values().stream().anyMatch(site -> site != except && site.bounds().intersects(bounds));
+        return buildings.stream().anyMatch(site -> site != except && site.bounds().intersects(bounds));
+    }
+
+    // Templates grow from their original corner. Reserve room for the center to move towards
+    // the center of a 15x15 upgrade. A diagonal distance alone would allow the squares to overlap.
+    boolean plotAvailable(BlockPos origin, BuildingPlan plan, @Nullable Site except) {
+        for (var other : buildings) {
+            if (other == except) continue;
+            var size = other.layout().size();
+            if (!separated(origin.getX(), plan.size().getX(), other.origin.getX(), size.getX())
+                && !separated(origin.getZ(), plan.size().getZ(), other.origin.getZ(), size.getZ())) return false;
+        }
+        return true;
+    }
+
+    private static boolean separated(int a, int sizeA, int b, int sizeB) {
+        int width = BuildingPlan.PLOT_SIZE;
+        return a + Math.max(width, sizeA) / 2 + width <= b + (sizeB - 1) / 2
+            || b + Math.max(width, sizeB) / 2 + width <= a + (sizeA - 1) / 2;
+    }
+
+    Site addSupport(Village village, String type, BlockPos origin, BuildingPlan plan) {
+        if (!NpcSchematics.SUPPORT_TYPES.contains(type) || village.support.containsKey(type)
+            || plan.capacity() != 0 || !plotAvailable(origin, plan, null))
+            throw new IllegalArgumentException("Invalid or occupied plot for " + type);
+        var child = new Site(UUID.randomUUID(), village.anchor.faction, origin);
+        child.start(plan);
+        child.village = village;
+        village.support.put(type, child);
+        buildings.add(child);
+        setDirty();
+        return child;
     }
 
     Site found(AutoGunOperator npc, BlockPos origin, BuildingPlan plan) {
         var site = new Site(UUID.randomUUID(), npc.getFactionId(), origin);
         site.start(plan);
-        add(site);
+        add(site, null);
         apply(site, npc);
         return site;
+    }
+
+    Site expandHousing(Site full, ConstructionSite.Plot plot) {
+        var site = new Site(UUID.randomUUID(), full.faction, plot.origin());
+        site.start(plot.plan());
+        add(site, full.village.id);
+        transferWaiting(full, site, full.applicants.size());
+        return site;
+    }
+
+    void transferWaiting(Site from, Site to, int limit) {
+        if (from == to || from.village != to.village || limit <= 0) return;
+        var waiting = from.applicants.iterator();
+        while (waiting.hasNext() && limit-- > 0) {
+            var npc = waiting.next();
+            waiting.remove();
+            to.applicants.add(npc);
+            membership.put(npc, to);
+            setDirty();
+        }
     }
 
     void apply(Site site, AutoGunOperator npc) {
@@ -176,7 +290,9 @@ public final class SettlementLedger extends SavedData {
             site.applicants.add(id);
             setDirty();
         }
-        if (site == membership.get(id)) npc.getPersistentData().putUUID(MEMBER, site.id);
+        var data = npc.getPersistentData();
+        if (site == membership.get(id) && (!data.hasUUID(MEMBER) || !data.getUUID(MEMBER).equals(site.id)))
+            data.putUUID(MEMBER, site.id);
     }
 
     void release(AutoGunOperator npc) {
@@ -241,8 +357,20 @@ public final class SettlementLedger extends SavedData {
         return false;
     }
 
-    private void add(Site site) {
+    private void add(Site site, @Nullable UUID savedVillage) {
+        // 2.8.0 houses have no village ID. Group them on first load without changing assigned beds.
+        Village village = savedVillage == null ? villages.values().stream()
+            .filter(v -> v.anchor.faction.equals(site.faction) && v.distance(site.origin) <= VILLAGE_RADIUS * VILLAGE_RADIUS)
+            .min(Comparator.comparingDouble(v -> v.distance(site.origin))).orElse(null) : villages.get(savedVillage);
+        if (village == null) {
+            village = new Village(savedVillage == null ? site.id : savedVillage, site);
+            villages.put(village.id, village);
+        }
+        if (!village.anchor.faction.equals(site.faction)) throw new IllegalArgumentException("Mismatched NPC village faction");
+        site.village = village;
+        village.homes.add(site);
         sites.put(site.id, site);
+        buildings.add(site);
         site.residents.keySet().forEach(id -> membership.putIfAbsent(id, site));
         site.applicants.forEach(id -> membership.putIfAbsent(id, site));
         byChunk.computeIfAbsent(new ChunkPos(site.origin).toLong(), key -> new ArrayList<>()).add(site);
@@ -253,6 +381,13 @@ public final class SettlementLedger extends SavedData {
         var entries = unreadable.copy();
         sites.values().forEach(site -> entries.add(site.save()));
         tag.put("sites", entries);
+        var support = unreadableSupport.copy();
+        villages.values().forEach(village -> village.support.forEach((type, building) -> {
+            var entry = building.save();
+            entry.putString("type", type);
+            support.add(entry);
+        }));
+        tag.put("support", support);
         return tag;
     }
 
@@ -262,10 +397,28 @@ public final class SettlementLedger extends SavedData {
         for (int i = 0; i < entries.size(); i++) {
             var saved = entries.getCompound(i);
             try {
-                ledger.add(Site.load(saved));
+                ledger.add(Site.load(saved), saved.hasUUID("village") ? saved.getUUID("village") : null);
             } catch (RuntimeException failure) {
                 ledger.unreadable.add(saved.copy());
                 LogUtils.getLogger().error("Could not read an NPC settlement; its original data is retained", failure);
+            }
+        }
+        var support = tag.getList("support", Tag.TAG_COMPOUND);
+        for (int i = 0; i < support.size(); i++) {
+            var saved = support.getCompound(i);
+            try {
+                var village = ledger.villages.get(saved.getUUID("village"));
+                var type = saved.getString("type");
+                var site = Site.load(saved);
+                if (village == null || !site.faction.equals(village.anchor.faction) || site.layout().capacity() != 0
+                    || !NpcSchematics.SUPPORT_TYPES.contains(type) || village.support.containsKey(type))
+                    throw new IllegalArgumentException("Invalid village structure " + type);
+                site.village = village;
+                village.support.put(type, site);
+                ledger.buildings.add(site);
+            } catch (RuntimeException failure) {
+                ledger.unreadableSupport.add(saved.copy());
+                LogUtils.getLogger().error("Could not read an NPC outbuilding. Its data is retained", failure);
             }
         }
         return ledger;

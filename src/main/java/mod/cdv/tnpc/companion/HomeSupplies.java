@@ -12,7 +12,7 @@ import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.state.properties.ChestType;
 import org.jetbrains.annotations.Nullable;
 
-final class HomeSupplies {
+public final class HomeSupplies {
     static final int REACH = 3;
 
     private HomeSupplies() {}
@@ -37,7 +37,7 @@ final class HomeSupplies {
         return found;
     }
 
-    @Nullable static Container chest(ServerLevel level, BlockPos pos) {
+    @Nullable public static Container chest(ServerLevel level, BlockPos pos) {
         if (!available(level, pos)) return null;
         var state = level.getBlockState(pos);
         if (!(state.getBlock() instanceof ChestBlock chest)) return null;
@@ -64,7 +64,7 @@ final class HomeSupplies {
         return containsItem(chest, stack) && hasSpace(chest, stack);
     }
 
-    static boolean hasSpace(@Nullable Container chest, ItemStack stack) {
+    public static boolean hasSpace(@Nullable Container chest, ItemStack stack) {
         if (chest == null) return false;
         for (int slot = 0; slot < chest.getContainerSize(); slot++) {
             if (space(chest, slot, stack) > 0) return true;
@@ -83,7 +83,7 @@ final class HomeSupplies {
         return containsItem(chest, stack) ? store(chest, stack) : 0;
     }
 
-    static int store(Container chest, ItemStack stack) {
+    public static int store(Container chest, ItemStack stack) {
         int moved = 0;
         // Fill matching stacks before allocating an empty slot.
         for (boolean empty : new boolean[]{false, true}) {

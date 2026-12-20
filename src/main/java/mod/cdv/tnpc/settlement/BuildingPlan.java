@@ -29,7 +29,8 @@ import org.jetbrains.annotations.Nullable;
 
 /** Immutable, resolved data for a single stage. A saved project can outlive the data pack that started it. */
 record BuildingPlan(ResourceLocation id, Vec3i size, int capacity, List<Piece> pieces,
-                    Map<BlockPos, BlockState> blocks, List<BlockPos> beds, AABB localBounds) {
+                    Map<BlockPos, BlockState> blocks, List<BlockPos> beds, List<BlockPos> chests, AABB localBounds) {
+    static final int PLOT_SIZE = 15;
     record Cell(BlockPos pos, BlockState state) {}
     private static final ResourceLocation NO_MATERIAL = ResourceLocation.withDefaultNamespace("air");
 
@@ -47,6 +48,9 @@ record BuildingPlan(ResourceLocation id, Vec3i size, int capacity, List<Piece> p
         .thenComparingInt(BlockPos::getZ).thenComparingInt(BlockPos::getX);
 
     static BuildingPlan fromTemplate(StructureTemplate template, NpcSchematics.Definition definition) {
+        Vec3i size = template.getSize();
+        if (size.getX() < 1 || size.getZ() < 1 || size.getY() < 1 || size.getX() > PLOT_SIZE || size.getZ() > PLOT_SIZE)
+            throw new IllegalArgumentException("Expected a non-empty template with a footprint of at most 15 x 15");
         var raw = template.save(new CompoundTag());
         var palette = raw.contains("palettes", Tag.TAG_LIST)
             ? raw.getList("palettes", Tag.TAG_LIST).getList(0) : raw.getList("palette", Tag.TAG_COMPOUND);
@@ -60,7 +64,11 @@ record BuildingPlan(ResourceLocation id, Vec3i size, int capacity, List<Piece> p
             var pos = tag.getList("pos", Tag.TAG_INT);
             var state = states.get(tag.getInt("state"));
             if (state.isAir() || state.is(Blocks.STRUCTURE_VOID)) continue;
-            blocks.put(new BlockPos(pos.getInt(0), pos.getInt(1), pos.getInt(2)), state);
+            var rel = new BlockPos(pos.getInt(0), pos.getInt(1), pos.getInt(2));
+            if (rel.getX() < 0 || rel.getY() < 0 || rel.getZ() < 0 || rel.getX() >= size.getX()
+                || rel.getY() >= size.getY() || rel.getZ() >= size.getZ())
+                throw new IllegalArgumentException("Block outside template bounds at " + rel.toShortString());
+            blocks.put(rel, state);
         }
         if (blocks.isEmpty()) throw new IllegalArgumentException("Template is empty");
         if (!blocks.keySet().containsAll(definition.positionOverrides().keySet()))
@@ -110,32 +118,36 @@ record BuildingPlan(ResourceLocation id, Vec3i size, int capacity, List<Piece> p
     private static BuildingPlan create(ResourceLocation id, Vec3i size, int capacity, List<Piece> pieces) {
         var blocks = new LinkedHashMap<BlockPos, BlockState>();
         var beds = new ArrayList<BlockPos>();
+        var chests = new ArrayList<BlockPos>();
         var bounds = new AABB(Vec3.ZERO, Vec3.atLowerCornerOf(size));
         for (Piece piece : pieces) {
             if (piece.excavating()) continue;
             for (Cell cell : piece.cells()) {
                 blocks.put(cell.pos(), cell.state());
+                if (cell.state().is(Blocks.CHEST)) chests.add(cell.pos());
                 if (cell.pos().getY() < 0) bounds = bounds.minmax(new AABB(cell.pos()));
                 if (cell.state().getBlock() instanceof BedBlock && cell.state().getValue(BedBlock.PART) == BedPart.HEAD)
                     beds.add(cell.pos());
             }
         }
         if (capacity > beds.size()) throw new IllegalArgumentException("Capacity " + capacity + " exceeds " + beds.size() + " beds");
-        return new BuildingPlan(id, size, capacity, List.copyOf(pieces), Map.copyOf(blocks), List.copyOf(beds), bounds);
+        return new BuildingPlan(id, size, capacity, List.copyOf(pieces), Map.copyOf(blocks), List.copyOf(beds), List.copyOf(chests), bounds);
     }
 
     AABB bounds(BlockPos origin) {
         return localBounds.move(origin);
     }
 
-    BuildingPlan withGroundwork(BuildingPlan previous, List<BlockPos> supports, List<BlockPos> cuts) {
+    BuildingPlan withGroundwork(@Nullable BuildingPlan previous, List<BlockPos> supports, List<BlockPos> cuts) {
         var work = new ArrayList<Piece>();
         for (BlockPos pos : cuts) {
             work.add(new Piece(List.of(new Cell(pos, Blocks.AIR.defaultBlockState())), NO_MATERIAL, true));
         }
         // Later expansions keep foundations built and paid for by earlier phases.
-        for (Piece piece : previous.pieces()) {
-            if (piece.cells().getFirst().pos().getY() < 0) work.add(piece);
+        if (previous != null) {
+            for (Piece piece : previous.pieces()) {
+                if (piece.cells().getFirst().pos().getY() < 0) work.add(piece);
+            }
         }
         for (BlockPos pos : supports) {
             work.add(new Piece(List.of(new Cell(pos, Blocks.DIRT.defaultBlockState())), BuiltInRegistries.ITEM.getKey(Items.DIRT)));

@@ -1,0 +1,14 @@
+{
+  "id": "tacznpcs:horta",
+  "template": "tacznpcs:npc/horta",
+  "type": "farm",
+  "factions": ["villagers"],
+  "capacity": 0,
+  "minResidents": 1,
+  "defaultMaterial": "minecraft:oak_planks",
+  "dailyProduction": {
+    "minecraft:wheat": 8,
+    "minecraft:wheat_seeds": 4,
+    "minecraft:carrot": 4
+  }
+}

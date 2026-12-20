@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -30,12 +31,18 @@ import org.slf4j.Logger;
 @EventBusSubscriber(modid = "tacznpcs")
 public final class NpcSchematics {
     private static final Logger LOGGER = LogUtils.getLogger();
+    static final String STORAGE = "storage";
+    static final String TREES = "tree_farm";
+    static final String FARM = "farm";
+    static final List<String> SUPPORT_TYPES = List.of(STORAGE, TREES, FARM);
+    private static final List<String> EXAMPLES = List.of("sala_de_baus.json", "plantacao_de_arvores.json", "horta.json");
     private static final Set<String> FIELDS = Set.of("id", "template", "type", "factions", "loadouts", "capacity",
-        "defaultMaterial", "materialOverrides", "positionOverrides", "upgradesTo");
+        "defaultMaterial", "materialOverrides", "positionOverrides", "upgradesTo", "minResidents", "dailyProduction");
 
     record Definition(ResourceLocation id, ResourceLocation template, String type, Set<String> factions,
                       Set<String> loadouts, int capacity, Item material, Map<ResourceLocation, Item> materialOverrides,
-                      Map<BlockPos, Item> positionOverrides, List<ResourceLocation> upgrades) {
+                      Map<BlockPos, Item> positionOverrides, List<ResourceLocation> upgrades,
+                      int minResidents, Map<ResourceLocation, Integer> dailyProduction) {
         boolean matches(AutoGunOperator npc) {
             return (factions.isEmpty() || factions.contains(npc.getFactionId()))
                 && (loadouts.isEmpty() || loadouts.contains(npc.getTemplateId()));
@@ -87,15 +94,9 @@ public final class NpcSchematics {
         resources = server.getResourceManager();
         Path directory = server.getServerDirectory().resolve("config/NpcSchematicsConfig");
         try {
-            if (Files.notExists(directory)) {
-                Files.createDirectories(directory);
-                for (String file : List.of("abrigo_2.json", "abrigo_4.json")) {
-                    try (var input = NpcSchematics.class.getResourceAsStream("/npc_schematics/" + file)) {
-                        if (input == null) throw new IOException("Missing bundled example " + file);
-                        Files.copy(input, directory.resolve(file));
-                    }
-                }
-            }
+            boolean fresh = Files.notExists(directory);
+            Files.createDirectories(directory);
+            if (fresh) for (String file : List.of("abrigo_2.json", "abrigo_4.json")) copyExample(directory, file);
             var found = new TreeMap<ResourceLocation, Definition>();
             try (var files = Files.list(directory)) {
                 for (Path file : files.filter(Files::isRegularFile).filter(path -> path.toString().endsWith(".json")).sorted().toList()) {
@@ -108,6 +109,21 @@ public final class NpcSchematics {
                     }
                 }
             }
+            // Also migrate 2.8.0 folders. Never overwrite custom files or re-add deleted examples on reload.
+            Path marker = directory.resolve(".outbuildings-v1");
+            if (Files.notExists(marker)) {
+                for (String file : EXAMPLES) {
+                    if (Files.exists(directory.resolve(file))) continue;
+                    try (var input = NpcSchematics.class.getResourceAsStream("/npc_schematics/" + file)) {
+                        if (input == null) throw new IOException("Missing bundled example " + file);
+                        var example = parse(JsonParser.parseString(new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject());
+                        if (found.containsKey(example.id()) || found.values().stream().anyMatch(def -> def.type().equals(example.type()))) continue;
+                        copyExample(directory, file);
+                        found.put(example.id(), example);
+                    }
+                }
+                Files.createFile(marker);
+            }
             install(server, found);
             LOGGER.info("Loaded {} NPC building profiles from {}", found.size(), directory);
             return true;
@@ -117,13 +133,23 @@ public final class NpcSchematics {
         }
     }
 
+    private static void copyExample(Path directory, String file) throws IOException {
+        try (var input = NpcSchematics.class.getResourceAsStream("/npc_schematics/" + file)) {
+            if (input == null) throw new IOException("Missing bundled example " + file);
+            Files.copy(input, directory.resolve(file));
+        }
+    }
+
     private static void install(MinecraftServer server, Map<ResourceLocation, Definition> found) {
         var compiled = new TreeMap<ResourceLocation, Model>();
         for (Definition def : found.values()) {
             var template = server.getStructureManager().get(def.template())
                 .orElseThrow(() -> new IllegalArgumentException(def.id() + " references missing template " + def.template()));
             try {
-                compiled.put(def.id(), new Model(def, BuildingPlan.fromTemplate(template, def)));
+                var plan = BuildingPlan.fromTemplate(template, def);
+                if (def.type().equals(STORAGE) && plan.chests().isEmpty())
+                    throw new IllegalArgumentException("A storage template needs at least one normal chest");
+                compiled.put(def.id(), new Model(def, plan));
             } catch (IllegalArgumentException failure) {
                 throw new IllegalArgumentException(def.id() + ": " + failure.getMessage(), failure);
             }
@@ -132,8 +158,15 @@ public final class NpcSchematics {
             for (ResourceLocation id : model.definition().upgrades()) {
                 Model next = compiled.get(id);
                 if (next == null) throw new IllegalArgumentException(model.definition().id() + " references missing upgrade " + id);
-                if (!model.definition().type().equals(next.definition().type()) || next.plan().capacity() <= model.plan().capacity())
-                    throw new IllegalArgumentException(id + " must have the same type and a larger capacity than " + model.definition().id());
+                if (!model.definition().type().equals(next.definition().type()))
+                    throw new IllegalArgumentException(id + " must have the same type as " + model.definition().id());
+                if (SUPPORT_TYPES.contains(model.definition().type())) {
+                    if (next.definition().minResidents() <= model.definition().minResidents())
+                        throw new IllegalArgumentException(id + " must have a larger minResidents");
+                    if (!next.plan().chests().containsAll(model.plan().chests()))
+                        throw new IllegalArgumentException(id + " must keep existing chests in place");
+                } else if (next.plan().capacity() <= model.plan().capacity())
+                    throw new IllegalArgumentException(id + " must increase housing capacity");
                 if (!next.plan().beds().containsAll(model.plan().beds()))
                     throw new IllegalArgumentException(id + " must keep the previous beds in place");
             }
@@ -148,10 +181,28 @@ public final class NpcSchematics {
             && !upgradeIds.contains(model.definition().id()) && model.definition().matches(npc)).toList();
     }
 
+    static List<Model> supportModels(String type, AutoGunOperator npc, int population) {
+        return models.values().stream().filter(model -> model.definition().type().equals(type)
+            && !upgradeIds.contains(model.definition().id()) && model.definition().matches(npc)
+            && model.definition().minResidents() <= population).toList();
+    }
+
+    static Map<ResourceLocation, Integer> production(BuildingPlan plan, String type) {
+        var def = definitions.get(plan.id());
+        return def == null || !def.type().equals(type) ? Map.of() : def.dailyProduction();
+    }
+
+    static List<Model> supportUpgrades(String type, BuildingPlan previous, AutoGunOperator npc, int population) {
+        var def = definitions.get(previous.id());
+        if (def == null || !def.type().equals(type)) return List.of();
+        return def.upgrades().stream().map(models::get).filter(next -> next.definition().matches(npc)
+            && next.definition().minResidents() <= population && next.plan().chests().containsAll(previous.chests())).toList();
+    }
+
     static List<Model> upgrades(BuildingPlan previous, AutoGunOperator npc) {
         // The built layout remains a saved snapshot; config reloads may still change future upgrade choices.
         Definition def = definitions.get(previous.id());
-        if (def == null) return List.of();
+        if (def == null || !def.type().equals("shelter")) return List.of();
         return def.upgrades().stream().map(models::get).filter(model -> model != null && model.definition().matches(npc)
             && model.plan().capacity() > previous.capacity() && model.plan().beds().containsAll(previous.beds())).toList();
     }
@@ -171,11 +222,23 @@ public final class NpcSchematics {
         ResourceLocation template = ResourceLocation.parse(text(object, "template"));
         String type = text(object, "type");
         if (!type.matches("[a-z][a-z0-9_-]*")) throw new IllegalArgumentException("Invalid structure type " + type);
-        var capacity = object.get("capacity");
-        if (capacity == null || !capacity.isJsonPrimitive() || !capacity.getAsJsonPrimitive().isNumber())
-            throw new IllegalArgumentException("capacity must be an integer");
-        int beds = capacity.getAsBigDecimal().intValueExact();
-        if (beds < 0 || type.equals("shelter") && beds == 0) throw new IllegalArgumentException("Invalid capacity");
+        boolean support = SUPPORT_TYPES.contains(type);
+        int beds = support && !object.has("capacity") ? 0 : integer(object, "capacity", 0, Integer.MAX_VALUE);
+        if (type.equals("shelter") && beds == 0 || support && beds != 0) throw new IllegalArgumentException("Invalid capacity");
+        if (!support && object.has("minResidents")) throw new IllegalArgumentException("minResidents requires a support structure");
+        int minimum = object.has("minResidents") ? integer(object, "minResidents", 1, Integer.MAX_VALUE) : 1;
+        var production = new LinkedHashMap<ResourceLocation, Integer>();
+        if (object.has("dailyProduction")) {
+            if (!type.equals(FARM) && !type.equals(TREES)) throw new IllegalArgumentException("Only farms can produce resources");
+            var outputs = object.getAsJsonObject("dailyProduction");
+            if (outputs.size() > 32) throw new IllegalArgumentException("Too many daily products (maximum 32)");
+            for (String key : outputs.keySet()) {
+                var product = BuiltInRegistries.ITEM.getKey(item(key));
+                if (production.putIfAbsent(product, integer(outputs, key, 0, 4096)) != null)
+                    throw new IllegalArgumentException("Duplicate daily product " + product);
+            }
+            production.values().removeIf(count -> count == 0);
+        }
         var blocks = new HashMap<ResourceLocation, Item>();
         if (object.has("materialOverrides")) {
             var overrides = object.getAsJsonObject("materialOverrides");
@@ -198,7 +261,17 @@ public final class NpcSchematics {
         }
         return new Definition(id, template, type, Set.copyOf(strings(object, "factions")), Set.copyOf(strings(object, "loadouts")),
             beds, item(text(object, "defaultMaterial")), Map.copyOf(blocks), Map.copyOf(positions),
-            strings(object, "upgradesTo").stream().map(ResourceLocation::parse).distinct().toList());
+            strings(object, "upgradesTo").stream().map(ResourceLocation::parse).distinct().toList(), minimum,
+            java.util.Collections.unmodifiableMap(production));
+    }
+
+    private static int integer(JsonObject object, String key, int min, int max) {
+        var value = object.get(key);
+        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber())
+            throw new IllegalArgumentException(key + " must be an integer");
+        int amount = value.getAsBigDecimal().intValueExact();
+        if (amount < min || amount > max) throw new IllegalArgumentException(key + " must be between " + min + " and " + max);
+        return amount;
     }
 
     private static List<String> strings(JsonObject object, String key) {
@@ -222,7 +295,7 @@ public final class NpcSchematics {
     private static Item item(String text) {
         ResourceLocation id = ResourceLocation.parse(text);
         Item item = BuiltInRegistries.ITEM.get(id);
-        if (item == Items.AIR) throw new IllegalArgumentException("Unknown building material " + id);
+        if (item == Items.AIR) throw new IllegalArgumentException("Unknown item " + id);
         return item;
     }
 }
